@@ -1,0 +1,28 @@
+# dependencies & caches (kept inside the project on purpose)
+node_modules
+.npm-cache
+.tmp
+
+# build output
+dist
+dist-ssr
+*.local
+
+# generated QA artefacts (the curated set lives in docs/screenshots)
+tests/screenshots
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

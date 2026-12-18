@@ -1,0 +1,30 @@
+import { EnvironmentController } from './EnvironmentController'
+import { Lighting } from './Lighting'
+import { PostProcessing } from './PostProcessing'
+import { PerformanceManager } from './PerformanceManager'
+import { Subsystem } from './Subsystem'
+import { StatsOverlay } from './StatsOverlay'
+
+/**
+ * Scene composition. Core systems (time/environment, lights, post, performance) are
+ * static; each creative subsystem is lazy-loaded behind its own error boundary.
+ * Use `?only=atmosphere,terrain` to mount a subset while developing.
+ */
+export function Experience() {
+  return (
+    <>
+      <EnvironmentController />
+      <Lighting />
+      <Subsystem name="controls" load={() => import('../controls/CameraRig')} />
+      <Subsystem name="atmosphere" load={() => import('../atmosphere/Atmosphere')} />
+      <Subsystem name="terrain" load={() => import('../environment/Terrain')} />
+      <Subsystem name="vegetation" load={() => import('../vegetation/Vegetation')} />
+      <Subsystem name="fireflies" load={() => import('../fireflies/Fireflies')} />
+      <Subsystem name="effects" load={() => import('../effects/AmbientEffects')} />
+      <Subsystem name="preview" optIn load={() => import('../vegetation/FlowerPreview')} />
+      <PostProcessing />
+      <PerformanceManager />
+      <StatsOverlay />
+    </>
+  )
+}
