@@ -5,6 +5,7 @@
  * Order matters:
  *  controls   → camera pose for this frame is final
  *  time       → time of day advanced
+ *  world      → dimension transition advanced (garden ↔ Inverted World)
  *  environment→ sky/light/fog parameters + shared uniforms updated
  *  wind       → wind uniforms updated
  *  streaming  → chunk streaming (needs final camera pose)
@@ -16,6 +17,7 @@ export const FRAME_PRIORITY = {
   first: -1000,
   controls: -200,
   time: -150,
+  world: -120,
   environment: -100,
   wind: -90,
   streaming: -60,

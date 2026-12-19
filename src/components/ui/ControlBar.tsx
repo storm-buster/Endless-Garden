@@ -9,6 +9,7 @@ import {
   CinematicIcon,
   ExitFullscreenIcon,
   FullscreenIcon,
+  InvertedWorldIcon,
   PauseIcon,
   PlayIcon,
   SettingsIcon,
@@ -18,10 +19,11 @@ import {
 
 /** The translucent bar: play/pause · HH:MM · 24 h slider · cinematic · sound · fullscreen · settings. */
 export function ControlBar() {
-  const { isPlaying, cameraMode, audioEnabled, settingsOpen } = useGardenStore(
+  const { isPlaying, cameraMode, world, audioEnabled, settingsOpen } = useGardenStore(
     useShallow((s) => ({
       isPlaying: s.isPlaying,
       cameraMode: s.cameraMode,
+      world: s.world,
       audioEnabled: s.audioEnabled,
       settingsOpen: s.settingsOpen,
     })),
@@ -66,6 +68,16 @@ export function ControlBar() {
           onClick={() => gardenStore.getState().toggleCameraMode()}
         >
           <CinematicIcon />
+        </button>
+        <button
+          type="button"
+          className="eg-btn eg-btn--world"
+          aria-label="Inverted World"
+          aria-pressed={world === 'inverted'}
+          title={world === 'inverted' ? 'Return to the garden (I)' : 'Enter the Inverted World (I)'}
+          onClick={() => gardenStore.getState().toggleWorld()}
+        >
+          <InvertedWorldIcon />
         </button>
         <button
           type="button"

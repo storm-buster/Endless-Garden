@@ -8,6 +8,8 @@ import { updateAtmosphereUniforms } from '../../systems/lighting/atmosphereUnifo
 import { updateWind } from '../../systems/wind/windSystem'
 import { terrainHeight } from '../../systems/terrain/heightField'
 import { wrapHour } from '../../utils/math'
+import { updateBloodMoon } from '../../systems/world/bloodMoon'
+import { worldState } from '../../systems/world/worldState'
 
 /**
  * Advances the time of day, derives the full environment from it and pushes it to the
@@ -48,6 +50,7 @@ export function EnvironmentController() {
     computeEnvironment(timeState.hour, environmentState)
     applyEnvironmentToUniforms(environmentState)
     updateAtmosphereUniforms(environmentState, dt)
+    updateBloodMoon(timeState.hour, worldState)
     sharedUniforms.uTime.value = state.clock.elapsedTime
 
     const cam = state.camera.position

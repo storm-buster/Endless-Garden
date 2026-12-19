@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
 import { detectDefaultQuality, isQualityLevel, type QualityLevel } from '../config/quality'
 import { startup } from '../config/startup'
+import type { WorldId } from '../systems/world/worldState'
 
 /**
  * Application-level state shared between the 3D scene, the UI and the audio engine.
@@ -32,11 +33,15 @@ export interface GardenSettings {
   showStats: boolean
   /** Small number of drifting petals (can be disabled). */
   petals: boolean
+  /** Comfort option: no chromatic aberration / distortion, softer flashes and grain. */
+  reducedEffects: boolean
 }
 
 export interface GardenState extends GardenSettings {
   /** Hour of day in [0, 24). */
   timeOfDay: number
+  /** The dimension the visitor asked for (the transition follows it, see worldState). */
+  world: WorldId
   isPlaying: boolean
   cameraMode: CameraMode
   /** User toggled the interface with H. */
@@ -69,6 +74,9 @@ export interface GardenState extends GardenSettings {
   setInvertY: (value: boolean) => void
   setShowStats: (value: boolean) => void
   setPetals: (value: boolean) => void
+  setReducedEffects: (value: boolean) => void
+  setWorld: (world: WorldId) => void
+  toggleWorld: () => void
   enter: () => void
   setPointerLocked: (locked: boolean) => void
   setInputMode: (mode: InputMode) => void
@@ -94,9 +102,11 @@ export const useGardenStore = create<GardenState>()(
       invertY: false,
       showStats: startup.debug,
       petals: true,
+      reducedEffects: false,
 
       // session state
       timeOfDay: startup.time ?? DEFAULT_START_HOUR,
+      world: startup.world ?? 'garden',
       isPlaying: !startup.freeze,
       cameraMode: startup.mode ?? 'explore',
       uiVisible: startup.ui ?? true,
@@ -125,6 +135,9 @@ export const useGardenStore = create<GardenState>()(
       setInvertY: (value) => set({ invertY: value }),
       setShowStats: (value) => set({ showStats: value }),
       setPetals: (value) => set({ petals: value }),
+      setReducedEffects: (value) => set({ reducedEffects: value }),
+      setWorld: (world) => set({ world }),
+      toggleWorld: () => set({ world: get().world === 'garden' ? 'inverted' : 'garden' }),
       enter: () => set({ hasEntered: true }),
       setPointerLocked: (locked) => set({ pointerLocked: locked }),
       setInputMode: (mode) => {
@@ -143,6 +156,7 @@ export const useGardenStore = create<GardenState>()(
         mouseSensitivity: s.mouseSensitivity,
         invertY: s.invertY,
         petals: s.petals,
+        reducedEffects: s.reducedEffects,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<GardenSettings>

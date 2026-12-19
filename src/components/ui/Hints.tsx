@@ -79,6 +79,9 @@ export function Hints({ entered }: { entered: boolean }) {
                 <Key>H</Key> hide interface
               </span>
               <span>
+                <Key>I</Key> inverted world
+              </span>
+              <span>
                 <Key>F</Key> fullscreen
               </span>
               <span>

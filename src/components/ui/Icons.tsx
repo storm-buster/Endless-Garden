@@ -83,6 +83,18 @@ export function CinematicIcon() {
   )
 }
 
+/** A horizon with the land and its upside-down reflection: the Inverted World. */
+export function InvertedWorldIcon() {
+  return (
+    <Svg>
+      <path d="M3.5 12h17" />
+      <path d="M5 12c1.6-3.4 3.6-5.2 6-5.2 2.1 0 3.6 1.3 4.6 2.7.7-.6 1.5-.9 2.4-.9" />
+      <path d="M5 12c1.6 3.4 3.6 5.2 6 5.2 2.1 0 3.6-1.3 4.6-2.7.7.6 1.5.9 2.4.9" strokeDasharray="1.6 1.9" />
+      <circle cx="16.6" cy="5.4" r="1.3" fill="currentColor" stroke="none" />
+    </Svg>
+  )
+}
+
 export function SettingsIcon() {
   return (
     <Svg>

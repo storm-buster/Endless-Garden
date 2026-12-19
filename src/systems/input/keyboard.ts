@@ -9,6 +9,7 @@ import { toggleFullscreen } from './fullscreen'
  *
  *   W A S D / arrows  move        Shift  run          Space  jump / rise
  *   C  cinematic mode             F  fullscreen        H  hide / show the interface
+ *   I  toggle the Inverted World
  *   Esc  closes the settings popover (the browser releases pointer lock itself)
  */
 let refs = 0
@@ -51,6 +52,9 @@ function onKeyDown(e: KeyboardEvent): void {
       break
     case 'toggleUi':
       store.toggleUi()
+      break
+    case 'world':
+      store.toggleWorld()
       break
     case 'escape':
       if (store.settingsOpen) store.setSettingsOpen(false)

@@ -2,6 +2,7 @@ import { gardenStore } from '../../stores/useGardenStore'
 import { timeState } from '../time/timeState'
 import { cameraState } from '../camera/cameraState'
 import { DEG2RAD } from '../../utils/math'
+import { worldState, type WorldId } from '../world/worldState'
 
 /**
  * Readiness + diagnostics bridge used by automated captures (scripts/capture.mjs,
@@ -16,9 +17,30 @@ let frame = 0
 let allReadySince = -1
 const SETTLE_FRAMES = 30
 
+interface GardenWorldDebug {
+  /** same as pressing I */
+  toggle: () => void
+  set: (world: WorldId) => void
+  /** pin the transition timeline at t seconds (frozen; toward the other world), null = release */
+  pin: (t: number | null) => void
+  state: () => {
+    from: WorldId
+    target: WorldId
+    t: number
+    direction: number
+    transitioning: boolean
+    blend: number
+    hush: number
+    fracture: number
+    settle: number
+    radius: number
+  }
+}
+
 interface GardenDebugBridgeFull extends GardenDebugBridge {
   teleport: (x: number, z: number, yawDeg?: number, pitchDeg?: number) => void
   camera: () => { x: number; y: number; z: number; yaw: number; pitch: number }
+  world: GardenWorldDebug
 }
 
 const bridge: GardenDebugBridgeFull = {
@@ -32,8 +54,8 @@ const bridge: GardenDebugBridgeFull = {
   },
   setPlaying: (playing: boolean) => gardenStore.getState().setPlaying(playing),
   getState: () => {
-    const { timeOfDay, isPlaying, quality, cameraMode, uiVisible } = gardenStore.getState()
-    return { timeOfDay, isPlaying, quality, cameraMode, uiVisible, hour: timeState.hour }
+    const { timeOfDay, isPlaying, quality, cameraMode, uiVisible, world } = gardenStore.getState()
+    return { timeOfDay, isPlaying, quality, cameraMode, uiVisible, world, hour: timeState.hour, blend: worldState.blend }
   },
   teleport: (x, z, yawDeg, pitchDeg) => {
     cameraState.teleportRequest = {
@@ -50,6 +72,25 @@ const bridge: GardenDebugBridgeFull = {
     yaw: cameraState.yaw,
     pitch: cameraState.pitch,
   }),
+  world: {
+    toggle: () => gardenStore.getState().toggleWorld(),
+    set: (world) => gardenStore.getState().setWorld(world),
+    pin: (t) => {
+      worldState.pinned = t === null ? null : Math.max(0, t)
+    },
+    state: () => ({
+      from: worldState.from,
+      target: worldState.target,
+      t: worldState.t,
+      direction: worldState.direction,
+      transitioning: worldState.transitioning,
+      blend: worldState.blend,
+      hush: worldState.hush,
+      fracture: worldState.fracture,
+      settle: worldState.settle,
+      radius: worldState.wave.radius,
+    }),
+  },
 }
 
 if (typeof window !== 'undefined') window.__garden = bridge

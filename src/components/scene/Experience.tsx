@@ -1,4 +1,5 @@
 import { EnvironmentController } from './EnvironmentController'
+import { DimensionController } from '../world/DimensionController'
 import { Lighting } from './Lighting'
 import { PostProcessing } from './PostProcessing'
 import { PerformanceManager } from './PerformanceManager'
@@ -13,6 +14,7 @@ import { StatsOverlay } from './StatsOverlay'
 export function Experience() {
   return (
     <>
+      <DimensionController />
       <EnvironmentController />
       <Lighting />
       <Subsystem name="controls" load={() => import('../controls/CameraRig')} />

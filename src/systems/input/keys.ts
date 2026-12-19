@@ -2,10 +2,10 @@
  * Pure keyboard mapping and focus rules (unit-tested, no DOM access).
  *
  * Movement uses physical key codes (WASD stays under the left hand on AZERTY/QWERTZ);
- * letter shortcuts use the printed key so "C", "F", "H" match the keycap.
+ * letter shortcuts use the printed key so "C", "F", "H", "I" match the keycap.
  */
 export type MoveAction = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
-export type ShortcutAction = 'cinematic' | 'fullscreen' | 'toggleUi' | 'escape'
+export type ShortcutAction = 'cinematic' | 'fullscreen' | 'toggleUi' | 'world' | 'escape'
 
 const MOVE_CODES: Record<string, MoveAction> = {
   KeyW: 'forward',
@@ -31,6 +31,7 @@ export function shortcutFor(key: string, code: string): ShortcutAction | undefin
   if (k === 'c' || (k === 'Unidentified' && code === 'KeyC')) return 'cinematic'
   if (k === 'f' || (k === 'Unidentified' && code === 'KeyF')) return 'fullscreen'
   if (k === 'h' || (k === 'Unidentified' && code === 'KeyH')) return 'toggleUi'
+  if (k === 'i' || (k === 'Unidentified' && code === 'KeyI')) return 'world'
   return undefined
 }
 

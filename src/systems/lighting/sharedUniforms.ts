@@ -4,6 +4,7 @@ import type { EnvironmentState } from './environment'
 import { atmosphereUniforms } from './atmosphereUniforms'
 import { natureUniforms } from '../terrain/natureUniforms'
 import { effectsUniforms } from '../effects/effectsUniforms'
+import { worldUniforms } from '../world/worldUniforms'
 
 /**
  * Uniform objects shared *by reference* across every custom shader in the garden.
@@ -77,10 +78,10 @@ export type SharedUniforms = typeof sharedUniforms
 
 /**
  * Every global uniform: the core set above plus the workstream extension points
- * (natureUniforms, atmosphereUniforms, effectsUniforms). All bound by reference.
+ * (natureUniforms, atmosphereUniforms, effectsUniforms, worldUniforms). All bound by reference.
  */
 export function globalUniforms(): Record<string, IUniform> {
-  return Object.assign({}, sharedUniforms, natureUniforms, atmosphereUniforms, effectsUniforms)
+  return Object.assign({}, sharedUniforms, natureUniforms, atmosphereUniforms, effectsUniforms, worldUniforms)
 }
 
 /**

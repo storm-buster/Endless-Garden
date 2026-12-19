@@ -134,6 +134,11 @@ const GARDEN_LIGHT_TERMS = /* glsl */ `
   // accumulated direct terms is exact
   {
     float egCloudSh = egCloudShadow( vEgWorldPos );
+    // Inverted World event: a vast, slow shadow drifting across the garden
+    if ( uInvShadow.w > 0.001 ) {
+      float egShD = distance( vEgWorldPos.xz, uInvShadow.xy );
+      egCloudSh *= 1.0 - uInvShadow.w * ( 1.0 - smoothstep( uInvShadow.z * 0.3, uInvShadow.z, egShD ) );
+    }
     reflectedLight.directDiffuse *= egCloudSh;
     reflectedLight.directSpecular *= egCloudSh;
     directLight.color *= egCloudSh;
@@ -164,6 +169,13 @@ const GARDEN_LIGHT_TERMS = /* glsl */ `
     reflectedLight.directDiffuse += material.diffuseColor * egFireflyIrradiance( vEgWorldPos, egWN );
   }
 #endif
+  // Inverted World event: the crimson pulse, a ring of red light sweeping the land
+  if ( uInvPulse.w > 0.001 ) {
+    float egPr = distance( vEgWorldPos.xz, uInvPulse.xy ) - uInvPulse.z;
+    float egPw = 5.0 + uInvPulse.z * 0.04;
+    float egRing = exp( -egPr * egPr / ( egPw * egPw ) ) + 0.18 * smoothstep( -egPw * 6.0, 0.0, egPr ) * step( egPr, 0.0 );
+    reflectedLight.directDiffuse += material.diffuseColor * vec3( 0.9, 0.05, 0.035 ) * egRing * uInvPulse.w * 1.6;
+  }
 `
 
 const FOG_FRAGMENT = /* glsl */ `

@@ -74,6 +74,7 @@ export function SettingsPopover({ id, onClose, anchorRef }: { id: string; onClos
       headBob: st.headBob,
       invertY: st.invertY,
       petals: st.petals,
+      reducedEffects: st.reducedEffects,
       showStats: st.showStats,
       inputMode: st.inputMode,
       setQuality: st.setQuality,
@@ -83,6 +84,7 @@ export function SettingsPopover({ id, onClose, anchorRef }: { id: string; onClos
       setHeadBob: st.setHeadBob,
       setInvertY: st.setInvertY,
       setPetals: st.setPetals,
+      setReducedEffects: st.setReducedEffects,
       setShowStats: st.setShowStats,
     })),
   )
@@ -157,6 +159,7 @@ export function SettingsPopover({ id, onClose, anchorRef }: { id: string; onClos
         <Switch label="Head bob" checked={s.headBob} onChange={s.setHeadBob} />
         <Switch label="Invert look" checked={s.invertY} onChange={s.setInvertY} />
         <Switch label="Drifting petals" checked={s.petals} onChange={s.setPetals} />
+        <Switch label="Reduced effects" checked={s.reducedEffects} onChange={s.setReducedEffects} />
         <Switch label="Show stats" checked={s.showStats} onChange={s.setShowStats} />
       </div>
     </div>

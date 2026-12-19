@@ -16,6 +16,7 @@
  * Everything stays inside the project (browsers in node_modules, temp in ./.tmp).
  */
 import path from 'node:path'
+import { acquireGpuSlot } from './lib/gpuSlot.mjs'
 import fs from 'node:fs'
 import process from 'node:process'
 
@@ -61,6 +62,7 @@ const server = await createServer({
 await server.listen()
 const baseUrl = (server.resolvedUrls?.local?.[0] ?? 'http://127.0.0.1:5173/').replace(/\/$/, '')
 
+await acquireGpuSlot(root, 'soak.mjs')
 const { chromium } = await import('playwright-core')
 const browser = await chromium.launch({
   headless: true,

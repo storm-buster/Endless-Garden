@@ -8,6 +8,8 @@ import lightingSrc from './lighting.glsl?raw'
 import natureUniformsSrc from '../vegetation/natureUniforms.glsl?raw'
 import atmosphereUniformsSrc from '../atmosphere/atmosphereUniforms.glsl?raw'
 import effectsUniformsSrc from '../particles/effectsUniforms.glsl?raw'
+import worldUniformsSrc from './world.glsl?raw'
+import worldFnsSrc from './worldFns.glsl?raw'
 
 /**
  * Shared GLSL chunks. Each chunk is include-guarded, so composing the same chunk twice
@@ -16,6 +18,7 @@ import effectsUniformsSrc from '../particles/effectsUniforms.glsl?raw'
  *   GLSL_DEFINES   — always first
  *   GLSL_UNIFORMS  — shared uniform declarations (+ workstream extension uniforms)
  *   GLSL_NOISE     — egHash2 / egNoise / egFbm (needs DEFINES)
+ *   GLSL_WORLD     — egWorldBlendAt / egWorldFrontAt (garden ↔ Inverted World; needs UNIFORMS + NOISE)
  *   GLSL_TERRAIN   — egTerrainHeight / egTerrainNormal (needs NOISE)
  *   GLSL_ATMOSPHERE— egSkyGradient / egAtmosphereFog / egApplyFog (needs UNIFORMS)
  *   GLSL_WIND      — egWindWave / egWindVector / egBend (needs UNIFORMS + NOISE)
@@ -33,8 +36,9 @@ export const GLSL_DEFINES = /* glsl */ `
 #endif
 `
 
-export const GLSL_UNIFORMS = [uniformsSrc, natureUniformsSrc, atmosphereUniformsSrc, effectsUniformsSrc].join('\n')
+export const GLSL_UNIFORMS = [uniformsSrc, natureUniformsSrc, atmosphereUniformsSrc, effectsUniformsSrc, worldUniformsSrc].join('\n')
 export const GLSL_NOISE = noiseSrc
+export const GLSL_WORLD = worldFnsSrc
 export const GLSL_TERRAIN = terrainSrc
 export const GLSL_ATMOSPHERE = atmosphereSrc
 export const GLSL_WIND = windSrc
@@ -54,6 +58,7 @@ export function glslCommon(opts: GlslCommonOptions = {}): string {
     GLSL_DEFINES,
     GLSL_UNIFORMS,
     GLSL_NOISE,
+    GLSL_WORLD,
     terrain ? GLSL_TERRAIN : '',
     atmosphere ? GLSL_ATMOSPHERE : '',
     wind ? GLSL_WIND : '',

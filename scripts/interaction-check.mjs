@@ -17,6 +17,7 @@
  *          --wait <ms> readiness timeout (default 180000), --headed, --skip-mobile, --skip-noaudio
  */
 import path from 'node:path'
+import { acquireGpuSlot } from './lib/gpuSlot.mjs'
 import fs from 'node:fs'
 import process from 'node:process'
 
@@ -81,6 +82,7 @@ if (!baseUrl) {
 }
 
 // ---------------------------------------------------------------- browser
+await acquireGpuSlot(root, 'interaction-check.mjs')
 const { chromium } = await import('playwright-core')
 const baseArgs = ['--autoplay-policy=no-user-gesture-required']
 let browser

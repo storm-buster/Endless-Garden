@@ -34,12 +34,18 @@
  *   --fps <seconds>     sample the frame rate for N seconds before the screenshot
  *   --uncapped          disable vsync/frame-rate limit (raw throughput)
  *   --igpu              stay on the integrated GPU (default: discrete GPU on dual-GPU laptops)
+ *   --world <w>         garden | inverted: start settled in that dimension
+ *   --worldts a,b,c     shots with the dimension transition pinned at a, b, c seconds (from the
+ *                       starting world toward the other; labels <name>-w<t>; uses --time)
+ *
+ * Only EG_GPU_SLOTS (default 2) QA browsers render at once (scripts/lib/gpuSlot.mjs).
  *   --ui                keep the interface visible (hidden by default)
  *   --url <base>        use an already running server instead of starting one
  */
 import path from 'node:path'
 import fs from 'node:fs'
 import process from 'node:process'
+import { acquireGpuSlot } from './lib/gpuSlot.mjs'
 
 const root = path.resolve(import.meta.dirname, '..')
 const tmp = path.join(root, '.tmp')
@@ -78,7 +84,10 @@ const TOUR = [
 ]
 
 let times
-if (args.tour) times = TOUR
+if (typeof args.worldts === 'string') {
+  const hour = args.time !== undefined ? Number(args.time) : 17.4
+  times = args.worldts.split(',').map((t) => [`${args.name ?? 'shot'}-w${t}`, hour, Number(t)])
+} else if (args.tour) times = TOUR
 else if (typeof args.times === 'string')
   times = args.times.split(',').map((t) => [`${args.name ?? 'shot'}-${t}`, Number(t)])
 else times = [[args.name ?? 'shot', args.time !== undefined ? Number(args.time) : 17.4]]
@@ -96,8 +105,10 @@ const waitMs = Number(args.wait ?? 60000)
 const settleMs = Number(args.settle ?? 1200)
 const fpsSeconds = args.fps ? Number(args.fps) : 0
 
-function buildQuery(hour) {
+function buildQuery(hour, pin) {
   const q = new URLSearchParams()
+  if (typeof args.world === 'string') q.set('world', args.world)
+  if (pin !== undefined) q.set('worldt', String(pin))
   q.set('capture', '1')
   q.set('freeze', '1')
   q.set('time', String(hour))
@@ -132,6 +143,7 @@ if (!baseUrl) {
 }
 
 // ---------------------------------------------------------------- browser
+await acquireGpuSlot(root, 'capture ' + (args.name ?? ''))
 const { chromium } = await import('playwright-core')
 // --force_high_performance_gpu: on dual-GPU laptops render on the discrete GPU (e.g. the
 // RTX 2050 instead of the integrated Radeon); ignored on single-GPU systems. --igpu opts out.
@@ -179,12 +191,14 @@ async function waitReady() {
 let exitCode = 0
 try {
   let first = true
-  for (const [label, hour] of times) {
+  for (const [label, hour, pin] of times) {
     const t0 = Date.now()
     if (first) {
-      const url = `${baseUrl}/?${buildQuery(hour)}`
+      const url = `${baseUrl}/?${buildQuery(hour, pin)}`
       await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 })
       first = false
+    } else if (pin !== undefined) {
+      await page.evaluate((t) => window.__garden?.world?.pin(t), pin)
     } else {
       await page.evaluate((h) => window.__garden?.setTime(h), hour)
     }

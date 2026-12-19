@@ -1,4 +1,5 @@
 import { isQualityLevel, type QualityLevel } from './quality'
+import type { WorldId } from '../systems/world/worldState'
 
 /**
  * Startup options parsed once from the URL query string. They are used for
@@ -15,6 +16,8 @@ import { isQualityLevel, type QualityLevel } from './quality'
  *   &debug=1             show stats
  *   &audio=0             keep audio off
  *   &fxoff=ao,shafts     debug: disable effects (ao, shafts, bloom, dof, shadows, msaa)
+ *   &world=inverted      start (settled) in the Inverted World
+ *   &worldt=4.2          debug: pin the transition toward the other world at 4.2 s (frozen)
  */
 export interface CameraPose {
   x: number
@@ -38,6 +41,10 @@ export interface StartupOptions {
   audio?: boolean
   /** debug: disable individual effects, e.g. ?fxoff=ao,shafts,bloom,dof,shadows,msaa */
   fxOff: string[]
+  /** starting dimension (settled) */
+  world?: WorldId
+  /** debug: transition timeline pinned at this time (s) */
+  worldT?: number
 }
 
 function num(value: string | null): number | undefined {
@@ -67,6 +74,8 @@ export function parseStartup(search: string): StartupOptions {
   }
   const only = p.get('only')
   const fxOff = p.get('fxoff')
+  const world = p.get('world')
+  const worldT = num(p.get('worldt'))
   return {
     time: time === undefined ? undefined : ((time % 24) + 24) % 24,
     freeze: flag(p.get('freeze')) ?? false,
@@ -79,6 +88,8 @@ export function parseStartup(search: string): StartupOptions {
     debug: flag(p.get('debug')) ?? false,
     audio: flag(p.get('audio')),
     fxOff: fxOff ? fxOff.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) : [],
+    world: world === 'inverted' || world === 'garden' ? world : undefined,
+    worldT: worldT === undefined ? undefined : Math.max(0, worldT),
   }
 }
 
