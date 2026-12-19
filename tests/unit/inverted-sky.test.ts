@@ -14,7 +14,7 @@ describe('inverted sky amounts', () => {
   it('reach their full values in the settled Inverted World', () => {
     const a = invertedSkyAmounts(1, 1, 1)
     expect(a.coverageFloor).toBeCloseTo(0.58)
-    expect(a.eye).toBeCloseTo(0.34)
+    expect(a.eye).toBeCloseTo(0.1)
     expect(a.towers).toBeCloseTo(0.45)
     expect(a.stars).toBe(1)
     expect(a.lining).toBe(1)

@@ -284,21 +284,42 @@ export function updateAtmosphereUniforms(env: EnvironmentState, dt: number): voi
 
 /** seconds of Inverted-World sky animation (runs only while the world is not the garden) */
 let invClock = 0
-const INV_SILVER = srgb('#c9cfdc')
-const INV_LINING = srgb('#d0142a')
-const INV_UNDERGLOW = srgb('#7a0f16')
-const INV_HORIZON = srgb('#b0121c')
+const INV_SILVER = srgb('#a9aebb')
+const INV_LINING = srgb('#c00c14')
+const INV_UNDERGLOW = srgb('#6a0a10')
+const INV_HORIZON = srgb('#a00c12')
+/** the thin high veil of the Inverted World: a dark, desaturated purple-grey */
+const INV_CIRRUS = srgb('#1c1820')
 const _v = new Vector3()
+
+/**
+ * Lining strength (radiance scale of uCloudSilver) in the Inverted World. The shader's
+ * inverted lining lobe peaks at ~27 right next to the blood moon (sky.glsl, egCumulus), so
+ * a thin backlit rim reaches ≈ 0.15 linear red there: about half the disc's own radiance,
+ * never brighter than the moon and never pale (AgX turns bright reds pink).
+ */
+export const INV_LINING_STRENGTH = 0.05
 
 /** Fractions of the inverted-sky effects for a blend (pure; exported for tests). */
 export function invertedSkyAmounts(blend: number, reveal: number, visibility: number) {
   return {
     coverageFloor: 0.58 * smoothstep(0.1, 0.9, blend),
-    eye: 0.34 * blend * visibility,
+    // a slight clearing round the moon only: a strong one thinned the clouds in front of
+    // it into wisps the surface search kept missing (white, blocky, streaked clouds)
+    eye: 0.1 * blend * visibility,
     towers: 0.45 * smoothstep(0.2, 1, blend),
     stars: smoothstep(0.5, 1, blend),
     lining: visibility * (0.3 + 0.7 * reveal),
   }
+}
+
+/**
+ * Colour of the Inverted World's cloud lining for a reveal (pure; exported for tests):
+ * a cold, dim silver while the moon is eclipsed, deep crimson once it reveals. Linear
+ * RGB, multiplied by `strength`.
+ */
+export function invertedLiningColor(reveal: number, strength: number, out: Color): Color {
+  return out.copy(INV_SILVER).lerp(INV_LINING, smoothstep(0.05, 0.6, reveal)).multiplyScalar(strength)
 }
 
 /**
@@ -330,13 +351,19 @@ function updateInvertedSky(env: EnvironmentState): void {
   p.x = lerp(p.x, 0.92, b) // strong directional contrast: lit rims, dark bodies
   p.y = lerp(p.y, 1.35, b) // denser, heavier decks
   p.w = lerp(p.w, 0.2, b) // only a thin high veil
-  _c.copy(INV_SILVER).lerp(INV_LINING, 0.7 * saturate(reveal * 1.15)).multiplyScalar(0.09 * a.lining)
+  invertedLiningColor(reveal, INV_LINING_STRENGTH * a.lining, _c)
   u.uCloudSilver.value.lerp(_c, b)
-  u.uCloudLitHDR.value.multiplyScalar(lerp(1, 0.75, b))
+  // with a low sun and at night the decks are near-black silhouettes: only their thin,
+  // backlit rims catch the crimson light (the grey day decks keep their look)
+  const lowSun = 1 - smoothstep(0.0, 0.2, env.sunDirection.y)
+  u.uCloudLitHDR.value.multiplyScalar(lerp(1, lerp(0.75, 0.5, lowSun), b))
   u.uCloudAmbient.value.multiplyScalar(lerp(1, 0.8, b))
+  // the high veil: dark and drained (it painted the upper sky crimson at sunset)
+  _c.copy(INV_CIRRUS).multiplyScalar(lerp(1, 0.6, lowSun))
+  u.uCirrusColor.value.lerp(_c, b * lowSun)
   // undersides glow a faint crimson (the burning horizon, the moon low under the deck)
   const sunset = smoothstep(0.3, 0.0, Math.abs(env.sunDirection.y + 0.02))
-  _c.copy(INV_UNDERGLOW).multiplyScalar((0.05 + 0.1 * sunset) * (0.4 + 0.6 * vis * reveal))
+  _c.copy(INV_UNDERGLOW).multiplyScalar((0.04 + 0.07 * sunset) * (0.4 + 0.6 * vis * reveal))
   const g = u.uCloudGlow.value
   g.set(lerp(g.x, _c.r, b), lerp(g.y, _c.g, b), lerp(g.z, _c.b, b), lerp(g.w, 0.55, b))
 
@@ -345,11 +372,13 @@ function updateInvertedSky(env: EnvironmentState): void {
   const dy = Math.max(bm.y, 0.06)
   const t = (CLOUD_CORE - cam.y) / dy
   const horiz = t * Math.sqrt(Math.max(0, 1 - bm.y * bm.y))
-  const twist = b * 1.7 * (1 + 0.15 * Math.sin(invClock * 0.031))
+  // (a gentle swirl: a strong twist sheared the deck in front of the moon into streaks)
+  const twist = b * 0.9 * (1 + 0.15 * Math.sin(invClock * 0.031))
   u.uSkyVortex.value.set(cam.x + bm.x * t, cam.z + bm.z * t, Math.min(16000, Math.max(2500, 0.6 * horiz)), twist)
   u.uSkyInv.value.set(a.coverageFloor, a.eye, a.towers, a.stars)
 
-  // blood-red horizon: burning at sunset, a faint ember all night
-  const strength = b * (0.035 + 0.2 * sunset) * (0.5 + 0.5 * vis)
-  u.uSkyHorizonGlow.value.set(INV_HORIZON.r * strength, INV_HORIZON.g * strength, INV_HORIZON.b * strength, 0.25 + 0.6 * sunset)
+  // blood-red horizon: a deep band burning at sunset, gathered toward the moon (and the
+  // sun beside it), a faint ember all night
+  const strength = b * (0.03 + 0.1 * sunset) * (0.5 + 0.5 * vis)
+  u.uSkyHorizonGlow.value.set(INV_HORIZON.r * strength, INV_HORIZON.g * strength, INV_HORIZON.b * strength, 0.2 + 0.2 * sunset)
 }

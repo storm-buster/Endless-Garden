@@ -80,7 +80,7 @@ void main() {
   // the crimson blood moon (Inverted World): hides the sky behind it, except the haze
   if (uBloodMoon.x > 0.001) {
     vec4 bm = egBloodMoonDisc(dir, pixAngle);
-    col = col * (1.0 - bm.a * 0.85) + bm.rgb;
+    col = col * (1.0 - bm.a * 0.93) + bm.rgb;
   }
 
   // clouds in front of everything else: the high cirrus veil, then the cumulus layer

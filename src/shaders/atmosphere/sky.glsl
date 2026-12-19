@@ -207,7 +207,7 @@ vec4 egBloodMoonDisc(vec3 dir, float pixAngle) {
   vec3 dark = vec3(0.012, 0.0065, 0.0065) * albedo * (0.4 + 0.6 * shade);
   vec3 col = mix(dark, surf * breath, crimson) * ext;
   // partly sunk in the horizon haze when low
-  float haze = (1.0 - smoothstep(-0.01, 0.1, dir.y)) * 0.55;
+  float haze = (1.0 - smoothstep(-0.01, 0.1, dir.y)) * 0.4;
   col *= 1.0 - haze;
   return vec4((col * disc + glow) * vis, disc * vis * (1.0 - haze));
 }
@@ -373,6 +373,16 @@ vec4 egCumulus(vec3 ro, vec3 rd, float jitter, float pixAngle) {
   float mu = dot(rd, uCloudLightDir);
   // two-lobe phase: a tight silver lining around the light plus a broad forward glow
   float phase = (egPhaseHG(mu, 0.82) * 0.55 + egPhaseHG(mu, 0.35) * 0.45) * 4.0 * EG_PI;
+  if (uWorldState.z > 0.0) {
+    // Inverted World: the clouds are backlit by the blood moon. Their lining (uCloudSilver,
+    // deep crimson) hugs the moon — within about a radius of its limb — instead of the broad
+    // garden lobe, which lit the whole deck round the moon near-white; elsewhere it is only
+    // a faint crimson edge on the thin parts.
+    float muB = dot(rd, uBloodMoonDir);
+    float R = max(uBloodMoon.y, 1e-3);
+    float lobe = exp((muB - 1.0) * (0.74 / (R * R)));
+    phase = mix(phase, 1.0 + 26.0 * lobe * uBloodMoon.x, uWorldState.z);
+  }
   vec3 L = uCloudLightDir;
   // lightning flash weight along this ray: tight core round the flash + a broad glow
   float flash = 0.0;
