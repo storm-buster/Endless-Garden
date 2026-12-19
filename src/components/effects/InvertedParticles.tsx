@@ -26,6 +26,7 @@ import { sharedUniforms, withSharedUniforms } from '../../systems/lighting/share
 import { worldState } from '../../systems/world/worldState'
 import { worldUniforms } from '../../systems/world/worldUniforms'
 import { mulberry32 } from '../../utils/math'
+import { compileForComposer } from '../../utils/warmup'
 import { SKY_RENDER_ORDER } from '../atmosphere/skyMaterial'
 import {
   invertedParticleCounts,
@@ -200,12 +201,11 @@ export function InvertedParticles({ fireflies }: InvertedParticlesProps) {
   }, [gl])
 
   useEffect(() => {
-    // compile up front: the layers are hidden in the garden and must not hitch at the toggle
+    // compile up front, in the variant the composer draws with: the layers are hidden in
+    // the garden and must not hitch at the toggle
     const { points, wisps } = system
-    points.visible = true
-    wisps.visible = true
-    gl.compile(points, camera, scene)
-    gl.compile(wisps, camera, scene)
+    compileForComposer(gl, points, camera, scene)
+    compileForComposer(gl, wisps, camera, scene)
     points.visible = false
     wisps.visible = false
     return system.dispose

@@ -23,6 +23,7 @@ import { windState } from '../../systems/wind/windState'
 import { worldState } from '../../systems/world/worldState'
 import { srgb } from '../../utils/color'
 import { mulberry32, smoothstep } from '../../utils/math'
+import { compileForComposer } from '../../utils/warmup'
 import { petalsDrawn, worldBlendSpan, type WorldSpan } from './invertedWorld'
 
 /**
@@ -170,7 +171,7 @@ export function Petals({ count, enabled }: PetalsProps) {
   const petals = useMemo(() => buildPetals(count), [count])
 
   useEffect(() => {
-    gl.compile(petals.mesh, camera, scene)
+    compileForComposer(gl, petals.mesh, camera, scene)
     return petals.dispose
   }, [petals, gl, camera, scene])
 

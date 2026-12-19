@@ -25,6 +25,7 @@ import { fireflyFragmentShader, fireflyVertexShader } from '../../shaders/partic
 import { worldUniforms } from '../../systems/world/worldUniforms'
 import { worldState } from '../../systems/world/worldState'
 import { srgb } from '../../utils/color'
+import { compileForComposer } from '../../utils/warmup'
 
 /**
  * Fireflies — the signature of the garden at night.
@@ -345,7 +346,7 @@ export default function Fireflies() {
 
   useEffect(() => {
     // compile up front: fireflies are invisible by day and must not hitch at dusk
-    gl.compile(system.mesh, camera, scene)
+    compileForComposer(gl, system.mesh, camera, scene)
     setReady(true)
     return () => {
       system.geometry.dispose()

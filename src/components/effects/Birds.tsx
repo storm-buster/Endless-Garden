@@ -25,6 +25,7 @@ import { sharedUniforms, withSharedUniforms } from '../../systems/lighting/share
 import { terrainHeight } from '../../systems/terrain/heightField'
 import { worldState } from '../../systems/world/worldState'
 import { smoothstep } from '../../utils/math'
+import { compileForComposer } from '../../utils/warmup'
 
 /**
  * Occasional distant flocks by day (see systems/effects/birdFlocks.ts for the schedule
@@ -115,7 +116,7 @@ export function Birds() {
   }, [])
 
   useEffect(() => {
-    gl.compile(system.mesh, camera, scene)
+    compileForComposer(gl, system.mesh, camera, scene)
     return () => {
       system.geometry.dispose()
       system.material.dispose()
