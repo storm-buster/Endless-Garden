@@ -33,6 +33,7 @@
  *   --settle <ms>       extra wait after readiness (default 1200)
  *   --fps <seconds>     sample the frame rate for N seconds before the screenshot
  *   --uncapped          disable vsync/frame-rate limit (raw throughput)
+ *   --igpu              stay on the integrated GPU (default: discrete GPU on dual-GPU laptops)
  *   --ui                keep the interface visible (hidden by default)
  *   --url <base>        use an already running server instead of starting one
  */
@@ -148,6 +149,12 @@ try {
 const report = { baseUrl, width, height, shots: [] }
 const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 })
 const page = await context.newPage()
+report.gpu = await page.evaluate(() => {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  const ext = gl && gl.getExtension('WEBGL_debug_renderer_info')
+  return gl ? (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'no WebGL2'
+})
+console.log('GPU:', report.gpu)
 const logs = []
 page.on('console', (msg) => {
   const type = msg.type()
