@@ -22,6 +22,13 @@ export interface WindState {
    * z = amplitude, 0 = unused, w = seed) — mirrored to `uWindGusts`.
    */
   gusts: Vector4[]
+  /**
+   * Inverted World travelling front felt at the camera (signed profile of uInvFront,
+   * > 0 gust front, < 0 windless ghost wave; 0 without an event). For audio / camera.
+   */
+  front: number
+  /** Inverted World stillness at the camera 0..1 (uInvGaze.z / uInvStill). For audio. */
+  still: number
 }
 
 export const windState: WindState = {
@@ -32,4 +39,6 @@ export const windState: WindState = {
   speed: 4,
   offset: new Vector2(0, 0),
   gusts: Array.from({ length: 4 }, () => new Vector4(0, 40, 0, 0)),
+  front: 0,
+  still: 0,
 }

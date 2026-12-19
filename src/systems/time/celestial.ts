@@ -45,6 +45,58 @@ export function elevationOf(dir: Vector3): number {
   return Math.asin(Math.max(-1, Math.min(1, dir.y)))
 }
 
+/** World azimuth of a direction (radians, atan2(x, -z): 0 = north/-Z, +π/2 = east/+X). */
+export function azimuthOf(dir: Vector3): number {
+  return Math.atan2(dir.x, -dir.z)
+}
+
+/**
+ * Spherical interpolation between two unit directions (t = 0 → a, 1 → b), written into
+ * `out` (may alias a or b). For two directions above the horizon the arc stays above it.
+ */
+export function slerpDirection(a: Vector3, b: Vector3, t: number, out: Vector3): Vector3 {
+  if (t <= 0) return out.copy(a)
+  if (t >= 1) return out.copy(b)
+  const ax = a.x
+  const ay = a.y
+  const az = a.z
+  const bx = b.x
+  const by = b.y
+  const bz = b.z
+  const d = Math.max(-1, Math.min(1, ax * bx + ay * by + az * bz))
+  let wa: number
+  let wb: number
+  if (d > 0.9995 || d < -0.9995) {
+    // (nearly) parallel: linear; (nearly) opposite cannot happen above the horizon
+    wa = 1 - t
+    wb = t
+  } else {
+    const th = Math.acos(d)
+    const s = Math.sin(th)
+    wa = Math.sin((1 - t) * th) / s
+    wb = Math.sin(t * th) / s
+  }
+  out.set(ax * wa + bx * wb, ay * wa + by * wb, az * wa + bz * wb)
+  const len = out.length()
+  return len > 1e-6 ? out.multiplyScalar(1 / len) : out.copy(t < 0.5 ? a : b)
+}
+
+/**
+ * Lowers a direction toward the horizon, keeping its azimuth: the elevation moves by
+ * `amount` (0..1) of the way toward `minElevation` (radians); directions already lower
+ * than that are left alone. Writes into `dir`.
+ */
+export function lowerTowardHorizon(dir: Vector3, amount: number, minElevation: number): Vector3 {
+  if (amount <= 0) return dir
+  const h = Math.hypot(dir.x, dir.z)
+  if (h < 1e-6) return dir
+  const el = Math.atan2(dir.y, h)
+  const target = Math.min(el, minElevation)
+  const e = el + (target - el) * Math.min(1, amount)
+  const c = Math.cos(e) / h
+  return dir.set(dir.x * c, Math.sin(e), dir.z * c)
+}
+
 const _tmp = new Vector3()
 
 /** Finds the hour (by bisection) at which the sun crosses the horizon. */

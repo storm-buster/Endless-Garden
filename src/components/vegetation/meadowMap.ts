@@ -98,6 +98,60 @@ bool vgMeadowPaintAt(vec2 xz, out vec4 bloom) {
 #endif
 `
 
+/**
+ * GLSL: the Inverted World ground — palette and the transformation edge, shared by the
+ * grass blades (Grass.tsx) and the painted terrain (terrainMaterial.ts) so both agree
+ * everywhere, also on the travelling front. Needs the shared common chunk (world
+ * uniforms + egWorldDirection, egNoise, uTime). Linear RGB.
+ */
+export const INVERTED_GROUND_GLSL = /* glsl */ `
+#ifndef VG_INV_GROUND
+#define VG_INV_GROUND
+const vec3 VG_INV_CHAR = vec3(0.020, 0.017, 0.026);    // charcoal, purple undertone
+const vec3 VG_INV_BRUISE = vec3(0.044, 0.033, 0.060);  // desaturated dark purple
+const vec3 VG_INV_ASH = vec3(0.088, 0.086, 0.097);     // cold ash grey
+const vec3 VG_INV_SILVER = vec3(0.40, 0.42, 0.48);     // pale silver (tips, wind sheen)
+const vec3 VG_INV_EMBER = vec3(0.24, 0.014, 0.020);    // dead crimson
+const vec3 VG_INV_SOIL = vec3(0.019, 0.016, 0.019);    // charred soil
+
+// Inverted grass canopy colour (same arguments as vgGrassColor): purple-tinged charcoal
+// to cold ash; dry ground turns paler, brittle ash.
+vec3 vgInvGrassColor(float dry, float tone) {
+  vec3 c = mix(VG_INV_BRUISE, VG_INV_ASH, tone);
+  return mix(c, VG_INV_ASH * 1.3, smoothstep(0.55, 0.95, dry) * 0.5);
+}
+
+// Signed distance to the transformation front in front half-widths (negative inside the
+// front, 1e3 when no transition runs). Blades pass it per clump, the terrain per pixel.
+float vgWorldEdgeU(vec2 xz) {
+  if (uWorldState.x == uWorldState.y) return 1e3;
+  return egWorldFrontDistance(xz) / max(uWorldWave.w, 1e-3);
+}
+
+// Albedo factor of the creeping dark tide: entering, the land just behind the edge is
+// charred darker than the settled Inverted World (returning: 1, the colour washes back).
+float vgWorldEdgeShade(float u) {
+  if (u > 40.0 || egWorldDirection() <= 0.0) return 1.0;
+  return 1.0 - 0.55 * smoothstep(0.6, -0.4, u) * smoothstep(-4.0, -1.2, u);
+}
+
+// Emissive glow of the transformation front (u = vgWorldEdgeU): a thin, smouldering
+// crimson edge while the dark tide creeps in, a pale silver-dawn edge while the colour
+// washes back. Slow ember flicker only (no flashing).
+vec3 vgWorldEdgeGlow(vec2 xz, float u) {
+  if (u > 40.0) return vec3(0.0);
+  float k = u * 2.2 + 0.25;
+  float thin = exp(-k * k);
+  if (thin < 0.002) return vec3(0.0);
+  if (egWorldDirection() > 0.0) {
+    float ember = 0.5 + 0.5 * egNoise(xz * 0.31 + vec2(uTime * 0.37, -uTime * 0.23));
+    return vec3(0.95, 0.05, 0.02) * thin * (0.3 + 0.7 * ember * ember);
+  }
+  return vec3(0.3, 0.29, 0.25) * thin;
+}
+#endif
+`
+
 const vertexShader = /* glsl */ `
 uniform vec4 uRect;
 varying vec2 vXZ;

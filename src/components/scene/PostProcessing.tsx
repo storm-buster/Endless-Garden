@@ -8,20 +8,38 @@ import { FRAME_PRIORITY } from '../../config/frame'
 import { useGardenStore } from '../../stores/useGardenStore'
 import { environmentState as env } from '../../systems/lighting/environment'
 import { cameraState } from '../../systems/camera/cameraState'
+import { worldState } from '../../systems/world/worldState'
 import { CinematicGradeEffect } from './effects/CinematicGradeEffect'
 import { SunShafts } from './effects/SunShafts'
+import { computeInvertedPost, createInvertedPostParams } from './effects/invertedPost'
 import { damp, lerp } from '../../utils/math'
+
+/**
+ * Inverted World split toning (display space): colder, purple-blue shadows and
+ * crimson-biased highlights. Blended by the world blend on the CPU (garden values at 0).
+ */
+const INV_SHADOW_TINT = [-0.006, -0.005, 0.024] as const
+const INV_HIGHLIGHT_TINT = [0.018, -0.006, -0.003] as const
+/** stage 2 white balance: the colour loses its warmth before the wave arrives (env.ts already
+ *  cools it a little by the fracture; this finishes the drain in the grade) */
+const DRAIN_WARMTH = -0.45
+const DRAIN_WARMTH_AMOUNT = 0.85
+/** QA: `?invpost=0` keeps the garden post chain in the Inverted World (A/B cost and look) */
+const INV_POST_OFF = typeof location !== 'undefined' && new URLSearchParams(location.search).get('invpost') === '0'
+const GARDEN_POST = createInvertedPostParams()
 
 /**
  * Cinematic post-processing chain (HDR, half-float buffers):
  *
- *   scene ─► sun shafts (crepuscular rays through flower silhouettes, added in HDR)
+ *   scene ─► sun shafts (crepuscular rays through flower silhouettes, added in HDR;
+ *            blood-moon beams in the Inverted World)
  *         ─► depth of field (cinematic mode only, subtle)
  *         ─► bloom (selective by luminance: fireflies, sun, dew glints)
- *         ─► cinematic grade (exposure, white balance, AgX, grading, vignette, dither)
+ *         ─► cinematic grade (exposure, white balance, AgX, grading, vignette, dither;
+ *            Inverted World grade, grain and transition lens — see invertedPost.ts)
  *
- * Every parameter follows `environmentState`, so the look evolves continuously with
- * the time of day.
+ * Every parameter follows `environmentState` (and `worldState`), so the look evolves
+ * continuously with the time of day and the dimension.
  */
 export function PostProcessing() {
   const quality = useQuality()
@@ -30,6 +48,7 @@ export function PostProcessing() {
   const bloomRef = useRef<BloomEffect>(null)
 
   const grade = useMemo(() => new CinematicGradeEffect('agx'), [])
+  const inv = useMemo(() => createInvertedPostParams(), [])
   const shafts = useMemo(() => (quality.godRays ? new SunShafts(camera) : null), [quality.godRays, camera])
   const dofEnabled = quality.depthOfField && cinematic
   const dof = useMemo(
@@ -46,20 +65,34 @@ export function PostProcessing() {
   useEffect(() => () => dof?.dispose(), [dof])
 
   useFrame((_, delta) => {
+    const p = INV_POST_OFF ? GARDEN_POST : computeInvertedPost(worldState, inv)
     grade.setParam('uExposure', env.exposure)
-    grade.setParam('uWarmth', env.warmth)
+    grade.setParam('uWarmth', p.drain > 0 ? lerp(env.warmth, DRAIN_WARMTH, p.drain * DRAIN_WARMTH_AMOUNT) : env.warmth)
     grade.setParam('uContrast', env.contrast)
     grade.setParam('uSaturation', env.saturation)
-    grade.setParam('uVignette', env.vignette)
+    grade.setParam('uVignette', p.vignette > 0 ? Math.min(1, env.vignette + p.vignette) : env.vignette)
     // cool shadows at night, warm highlights at golden hour
     const night = 1 - env.dayFactor
-    grade.vec('uShadowTint').set(lerp(0.0, -0.006, night), lerp(0.0, 0.002, night), lerp(0.0, 0.014, night))
-    grade.vec('uHighlightTint').set(0.012 * env.golden, 0.004 * env.golden, -0.008 * env.golden)
+    const shadow = grade.vec('uShadowTint').set(lerp(0.0, -0.006, night), lerp(0.0, 0.002, night), lerp(0.0, 0.014, night))
+    const high = grade.vec('uHighlightTint').set(0.012 * env.golden, 0.004 * env.golden, -0.008 * env.golden)
+    if (p.look > 0) {
+      // Inverted World: colder shadows, crimson-biased highlights
+      const b = p.look
+      shadow.set(lerp(shadow.x, INV_SHADOW_TINT[0], b), lerp(shadow.y, INV_SHADOW_TINT[1], b), lerp(shadow.z, INV_SHADOW_TINT[2], b))
+      high.set(lerp(high.x, INV_HIGHLIGHT_TINT[0], b), lerp(high.y, INV_HIGHLIGHT_TINT[1], b), lerp(high.z, INV_HIGHLIGHT_TINT[2], b))
+    }
+    grade.vec4('uInvGrade').set(p.look, p.drain, p.grain, p.lift)
+    grade.vec4('uInvLens').set(p.aberration, p.haze, p.rippleRadius, p.ripple)
 
     const bloom = bloomRef.current
-    if (bloom) bloom.intensity = env.bloomIntensity * 0.9
+    if (bloom) {
+      bloom.intensity = env.bloomIntensity * 0.9 * p.bloomScale
+      // crimson lights (blood moon, embers, veins) must never blow out into blobs
+      const lum = bloom.luminanceMaterial
+      if (lum.threshold !== p.bloomThreshold) lum.threshold = p.bloomThreshold
+    }
 
-    shafts?.update(camera, env)
+    shafts?.update(camera, env, 1, p.sunShafts, p.moonShafts)
 
     if (dof) {
       const s = dofState.current

@@ -1,5 +1,6 @@
 import { Vector4 } from 'three'
 import type { DayPhases } from '../lighting/environment'
+import type { WorldId } from '../world/worldState'
 import { mulberry32 } from '../../utils/math'
 
 /**
@@ -36,6 +37,42 @@ export function flockRate(p: DayPhases): number {
   return p.dawn * 0.55 + p.morning * 1 + p.afternoon * 0.4 + p.golden * 0.7 + p.sunset * 0.3
 }
 
+/**
+ * Birds and the Inverted World. Stage 1 of a transition away from the garden (hush)
+ * frightens every flock: the birds burst apart, flee and fade within the hush. None fly
+ * in the Inverted World. On the way back they return only once the garden is restored
+ * (the settle stage), as new flocks arriving from afar.
+ */
+export interface BirdWorldPresence {
+  /** 0..1 — scheduling gate (1 = the garden exactly as before) */
+  life: number
+  /** 0..1 — visibility multiplier of the flocks in the sky */
+  visibility: number
+  /** 0..1 — how far the flocks have burst apart (only while the garden is being left) */
+  scatter: number
+}
+
+export interface BirdWorldInput {
+  from: WorldId
+  blend: number
+  hush: number
+}
+
+export function birdWorldPresence(w: BirdWorldInput, out: BirdWorldPresence): BirdWorldPresence {
+  const life = Math.min(1, Math.max(0, (1 - w.blend) * (1 - w.hush)))
+  out.life = life
+  if (w.from === 'garden') {
+    // leaving (or rewinding back into) the garden: the scatter plays forwards / backwards
+    out.scatter = 1 - life
+    out.visibility = 1 - out.scatter * out.scatter
+  } else {
+    // returning: no flock is left in the sky, new ones fade in from afar
+    out.scatter = 0
+    out.visibility = life
+  }
+  return out
+}
+
 export interface FlockView {
   x: number
   z: number
@@ -58,6 +95,17 @@ export class BirdFlocks {
     this.ground = ground
     this.uniforms = uniforms
     this.rand = mulberry32(seed)
+  }
+
+  /** Removes every flock from the sky (they have fled into the Inverted World). */
+  clear(): void {
+    for (let i = 0; i < MAX_FLOCKS; i++) this.uniforms.a[i].z = -1e6
+    this.active = 0
+  }
+
+  /** Brings the next flock forward to at most `delay` seconds from `time`. */
+  resume(time: number, delay: number): void {
+    this.nextAt = Math.min(this.nextAt, time + delay)
   }
 
   private freeSlot(time: number): number {

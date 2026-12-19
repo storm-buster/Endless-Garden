@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { FRAME_PRIORITY } from '../../config/frame'
 import { startup } from '../../config/startup'
@@ -20,7 +21,12 @@ if (startup.worldT !== undefined) worldState.pinned = startup.worldT
 applyWorldToUniforms(worldState)
 
 export function DimensionController() {
+  const waited = useRef(0)
   useFrame((_, delta) => {
+    // wait for the camera rig's first pose: a transition (or a pinned QA timeline) anchors
+    // its wave at the player, which must not be the camera's placeholder origin
+    // (without a rig, e.g. ?only=atmosphere, give up waiting after ~1 s)
+    if (!cameraState.initialized && waited.current++ < 60) return
     const s = gardenStore.getState()
     worldState.reducedEffects = s.reducedEffects
     const cam = cameraState.position

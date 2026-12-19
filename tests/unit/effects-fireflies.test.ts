@@ -4,14 +4,27 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   FF,
+  FF_RING_MAX,
   activeCount,
   createFireflyData,
+  createFireflyWorld,
   createSample,
+  effectiveActivity,
   evaluateFirefly,
+  ffBrightness,
+  ffCluster,
   ffHome,
+  ffInvFlash,
+  ffInvGlow,
+  ffInvIsEye,
+  ffInvTraits,
+  ffInvVanish,
   ffOwnFlash,
+  ffPosition,
   ffPulse,
+  ffWorld,
   fireflyDefines,
+  type FireflyWorld,
 } from '../../src/systems/effects/fireflyModel'
 import { FireflyLightPicker, NOISE_MAX, NOISE_SLOPE } from '../../src/systems/effects/fireflyLights'
 import { fastNoise2 } from '../../src/systems/effects/fastNoise'
@@ -345,6 +358,158 @@ describe('firefly light picker', () => {
     out.forEach((l) => l.set(1, 1, 1, 1))
     p1.update(10, 0, new Vector3(), new Vector3(0, 0, -1), out, new Color(), PALETTE)
     expect(out.every((l) => l.w === 0)).toBe(true)
+  })
+})
+
+describe('Inverted World fireflies', () => {
+  const data = createFireflyData(9000)
+  const s = createSample()
+  function setWorld(b: number) {
+    Object.assign(ffWorld, createFireflyWorld(), { outer: b, inner: b })
+  }
+
+  it('leaves the garden model untouched at blend 0 (same values as the garden functions)', () => {
+    setWorld(0)
+    const g = createSample()
+    for (let i = 0; i < 400; i++) {
+      evaluateFirefly(data, i, 777.5, 1, 30, -12, s)
+      ffHome(data, i, 30, -12, g)
+      ffCluster(g.homeX, g.homeZ, data.e[i * 4], g)
+      g.vis *= g.fade
+      ffBrightness(data, i, 777.5, 1, g)
+      ffPosition(data, i, 777.5, 1, g)
+      expect(s.ib).toBe(0)
+      expect(s.brightness).toBe(g.brightness)
+      if (g.brightness > 0) expect([s.x, s.y, s.z]).toEqual([g.x, g.y, g.z])
+    }
+  })
+
+  it('splits into crimson fireflies and pale lights, with a rare minority of watching pairs', () => {
+    let pale = 0
+    let eyes = 0
+    let far = 0
+    for (let i = 0; i < data.count; i++) {
+      ffInvTraits(data.e[i * 4 + 3], s)
+      pale += s.pale
+      if (data.a[i * 4 + 2] > FF.invEyeTile) {
+        far++
+        eyes += ffInvIsEye(data.a[i * 4 + 2], s.hk1)
+      }
+    }
+    expect(pale / data.count).toBeGreaterThan(FF.invPale - 0.03)
+    expect(pale / data.count).toBeLessThan(FF.invPale + 0.03)
+    expect(eyes).toBeGreaterThan(0)
+    expect(eyes / far).toBeLessThan(0.01)
+  })
+
+  it('blinks irregularly but smoothly: long dark gaps, no pops, no strobing', () => {
+    setWorld(1)
+    let worst = 0
+    let dark = 0
+    let samples = 0
+    for (let i = 0; i < 300; i++) {
+      const o = i * 4
+      let prev = ffInvFlash(data.c[o], data.c[o + 2], i, 1000)
+      let prevG = ffInvGlow(data.c[o], data.c[o + 2], i, 1000)
+      for (let k = 1; k < 12000; k++) {
+        const t = 1000 + k / 1200
+        const f = ffInvFlash(data.c[o], data.c[o + 2], i, t)
+        const g = ffInvGlow(data.c[o], data.c[o + 2], i, t)
+        worst = Math.max(worst, Math.abs(f - prev), Math.abs(g - prevG))
+        if (f < 0.02) dark++
+        samples++
+        prev = f
+        prevG = g
+      }
+    }
+    expect(worst).toBeLessThan(0.05)
+    expect(dark / samples).toBeGreaterThan(0.6) // mostly dark: the lights are rare and unsettling
+  })
+
+  it('vanishes whole groups suddenly and brings them back later (continuous, mostly present)', () => {
+    let present = 0
+    let n = 0
+    let worst = 0
+    for (let gi = 0; gi < 200; gi++) {
+      const u = (gi * 0.618034) % 1
+      const b = (gi * 0.414214) % 1
+      let prev = ffInvVanish(u, b, 0)
+      for (let k = 1; k < 4000; k++) {
+        const v = ffInvVanish(u, b, k * 0.25)
+        worst = Math.max(worst, Math.abs(v - prev))
+        present += v
+        n++
+        prev = v
+      }
+    }
+    expect(worst).toBeLessThan(0.4) // the ~1 s snap sampled at 4 Hz (a pop would be 1)
+    expect(present / n).toBeGreaterThan(0.8)
+    expect(present / n).toBeLessThan(0.99)
+  })
+
+  it('is present by day in the Inverted World (activity floor), never in the garden by day', () => {
+    setWorld(0)
+    expect(effectiveActivity(0)).toBe(0)
+    setWorld(1)
+    expect(effectiveActivity(0)).toBe(FF.invFloor)
+    expect(activeCount(data, effectiveActivity(0))).toBeGreaterThan(0)
+    setWorld(0)
+  })
+
+  it('the light picker stays exact in the Inverted World (settled, mid-wave, gathering, fracture)', () => {
+    const cases: Array<Partial<FireflyWorld>> = [
+      { outer: 1, inner: 1 },
+      { outer: 0, inner: 1, waveX: 0, waveZ: 0, waveR: 12, waveW: 4 },
+      { outer: 1, inner: 1, gather: 0.7 },
+      { outer: 0, inner: 1, waveX: 5, waveZ: 3, waveR: 6, waveW: 3, fracture: 0.8 },
+    ]
+    const invPal = [new Color(1, 0.01, 0.03), new Color(0.75, 0.8, 0.9), new Color(0.35, 0.01, 0.04)]
+    for (const w of cases) {
+      Object.assign(ffWorld, createFireflyWorld(), w)
+      const pruned = new FireflyLightPicker(data, { lights: 6 })
+      const reference = new FireflyLightPicker(data, { lights: 6, exhaustive: true })
+      const outP = Array.from({ length: 8 }, () => new Vector4())
+      const outR = Array.from({ length: 8 }, () => new Vector4())
+      const cam = new Vector3()
+      const fwd = new Vector3()
+      let lit = 0
+      let violations = 0
+      for (let f = 0; f < 120; f++) {
+        const x = f * 0.03
+        const z = 3 + f * 0.01
+        cam.set(x, terrainHeight(x, z) + 1.55, z)
+        const yaw = f * 0.01
+        fwd.set(-Math.cos(yaw), -0.08, -Math.sin(yaw)).normalize()
+        const t = 300 + f / 50
+        pruned.update(t, 1, cam, fwd, outP, new Color(), PALETTE, invPal, t)
+        reference.update(t, 1, cam, fwd, outR, new Color(), PALETTE, invPal, t)
+        violations += reference.boundViolations
+        for (let slot = 0; slot < 6; slot++) expect(pruned.selected[slot]).toBe(reference.selected[slot])
+        for (let slot = 0; slot < 8; slot++) {
+          expect(Math.abs(outP[slot].w - outR[slot].w)).toBeLessThan(1e-9)
+          if (outR[slot].w > 0) lit++
+        }
+      }
+      expect(violations).toBe(0)
+      expect(lit).toBeGreaterThan(50)
+    }
+    setWorld(0)
+  })
+
+  it('gatherers circle the viewer, lights on the picker follow the model', () => {
+    Object.assign(ffWorld, createFireflyWorld(), { outer: 1, inner: 1, gather: 1 })
+    let gathered = 0
+    for (let i = 0; i < data.count; i++) {
+      evaluateFirefly(data, i, 500, 1, 40, 40, s)
+      if (s.gather >= 1 && s.brightness > 0) {
+        gathered++
+        const d = Math.hypot(s.x - 40, s.z - 40)
+        expect(d).toBeGreaterThanOrEqual(FF.invRingMin - 1e-6)
+        expect(d).toBeLessThanOrEqual(FF_RING_MAX + 1e-6)
+      }
+    }
+    expect(gathered).toBeGreaterThan(5)
+    setWorld(0)
   })
 })
 

@@ -6,7 +6,8 @@ import { useQuality } from '../../hooks/useQuality'
 import { useSubsystemReady } from '../../hooks/useSubsystemReady'
 import { setCloudMap } from '../../systems/lighting/atmosphereUniforms'
 import { renderCloudMap } from './cloudMap'
-import { createSkyMaterial, SKY_RENDER_ORDER } from './skyMaterial'
+import { renderMoonMap } from './moonTexture'
+import { createSkyMaterial, moonMapSize, SKY_RENDER_ORDER } from './skyMaterial'
 
 /**
  * The sky: one camera-centred dome shading, per pixel,
@@ -39,6 +40,21 @@ export default function Atmosphere() {
       target.dispose()
     }
   }, [gl])
+
+  // the blood-moon face (Inverted World), generated once on the GPU
+  useLayoutEffect(() => {
+    const size = moonMapSize(quality)
+    const target = renderMoonMap(gl, size)
+    const u = material.uniforms
+    const previous = u.uMoonMap.value
+    u.uMoonMap.value = target.texture
+    u.uMoonMapSize.value = size
+    return () => {
+      u.uMoonMap.value = previous
+      u.uMoonMapSize.value = 1
+      target.dispose()
+    }
+  }, [gl, material, quality])
 
   useFrame(({ camera }) => {
     mesh.current?.position.copy(camera.position)

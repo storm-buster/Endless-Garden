@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { BIRDS_PER_FLOCK, BirdFlocks, MAX_FLOCKS, flockRate } from '../../src/systems/effects/birdFlocks'
+import {
+  BIRDS_PER_FLOCK,
+  BirdFlocks,
+  MAX_FLOCKS,
+  birdWorldPresence,
+  flockRate,
+  type BirdWorldPresence,
+} from '../../src/systems/effects/birdFlocks'
 import { computeEnvironment, createEnvironmentState } from '../../src/systems/lighting/environment'
+import { createWorldState, evaluateTransition } from '../../src/systems/world/worldState'
 
 describe('bird flocks', () => {
   it('fly by day — most often in the morning — and never at night', () => {
@@ -61,5 +69,54 @@ describe('bird flocks', () => {
     const night = new BirdFlocks()
     for (let f = 0; f < 600; f++) night.update(f / 10, 0, { x: 0, z: 0, yaw: 0 })
     expect(night.active).toBe(0)
+  })
+})
+
+describe('birds and the Inverted World', () => {
+  const p: BirdWorldPresence = { life: 0, visibility: 0, scatter: 0 }
+  const at = (from: 'garden' | 'inverted', t: number) => {
+    const s = evaluateTransition(from, t, false, createWorldState(from))
+    return { ...birdWorldPresence(s, p) }
+  }
+
+  it('leaves the garden untouched', () => {
+    const settled = birdWorldPresence(createWorldState('garden'), p)
+    expect(settled).toEqual({ life: 1, visibility: 1, scatter: 0 })
+  })
+
+  it('scatter and fade smoothly during the hush, gone before the wave', () => {
+    let prev = at('garden', 0)
+    expect(prev.visibility).toBe(1)
+    for (let t = 0.05; t <= 2.0001; t += 0.05) {
+      const q = at('garden', t)
+      expect(q.visibility).toBeLessThanOrEqual(prev.visibility + 1e-9)
+      expect(q.scatter).toBeGreaterThanOrEqual(prev.scatter - 1e-9)
+      // never pops: small steps only
+      expect(prev.visibility - q.visibility).toBeLessThan(0.08)
+      prev = q
+    }
+    expect(at('garden', 1).scatter).toBeGreaterThan(0.3)
+    expect(at('garden', 2).visibility).toBe(0)
+    expect(at('garden', 4).visibility).toBe(0)
+    expect(birdWorldPresence(createWorldState('inverted'), p).visibility).toBe(0)
+  })
+
+  it('return only once the garden is restored (settle)', () => {
+    for (const t of [1, 3, 5, 5.7]) expect(at('inverted', t).life).toBe(0)
+    expect(at('inverted', 6.7).life).toBeGreaterThan(0.2)
+    expect(at('inverted', 6.7).scatter).toBe(0)
+    expect(at('inverted', 7.6).life).toBe(1)
+  })
+
+  it('clear() empties the sky and resume() brings the next flock forward', () => {
+    const flocks = new BirdFlocks()
+    flocks.update(5, 1, { x: 0, z: 0, yaw: 0 })
+    expect(flocks.active).toBe(1)
+    flocks.clear()
+    flocks.update(5.1, 0, { x: 0, z: 0, yaw: 0 })
+    expect(flocks.active).toBe(0)
+    flocks.resume(6, 4)
+    for (let f = 0; f <= 50; f++) flocks.update(6 + f / 10, 1, { x: 0, z: 0, yaw: 0 })
+    expect(flocks.active).toBe(1)
   })
 })

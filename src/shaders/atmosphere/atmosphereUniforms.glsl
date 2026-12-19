@@ -25,4 +25,9 @@ uniform mat3 uStarRotation;     // world direction -> celestial (equatorial) fra
 uniform vec4 uTwilight;         // rgb = Belt-of-Venus colour * strength, a = Earth's-shadow strength
 uniform float uTwilightHeight;  // elevation (dir.y) of the Earth's-shadow edge on the anti-solar side
 
+// Inverted World sky (all zero in the garden; see systems/lighting/atmosphereUniforms.ts)
+uniform vec4 uSkyVortex;        // cloud vortex round the blood moon: xy = centre (world xz), z = radius (m), w = twist (rad)
+uniform vec4 uSkyInv;           // x = coverage floor, y = vortex-eye clearing, z = tower growth, w = star flicker (all 0..1)
+uniform vec4 uSkyHorizonGlow;   // rgb = blood-red glow along the horizon (radiance), a = how far it reaches round from the moon (0..1)
+
 #endif

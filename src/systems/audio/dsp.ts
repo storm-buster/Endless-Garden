@@ -78,12 +78,20 @@ export function normalize(buf: Float32Array, target = 0.9): Float32Array {
   return buf
 }
 
-/** One-pole high-pass in place (cutoff in Hz). */
-export function highPass(buf: Float32Array, cutoff: number, sampleRate: number): Float32Array {
+/** One-pole high-pass in place (cutoff in Hz). `circular`: the buffer is a loop, so the
+ *  filter state is warmed up on the loop's tail first (no cold start at the seam). */
+export function highPass(buf: Float32Array, cutoff: number, sampleRate: number, circular = false): Float32Array {
   const rc = 1 / (2 * Math.PI * cutoff)
   const a = rc / (rc + 1 / sampleRate)
   let prevIn = 0
   let prevOut = 0
+  if (circular) {
+    for (let i = buf.length - warmupLength(buf.length, cutoff, sampleRate); i < buf.length; i++) {
+      const x = buf[i]
+      prevOut = a * (prevOut + x - prevIn)
+      prevIn = x
+    }
+  }
   for (let i = 0; i < buf.length; i++) {
     const x = buf[i]
     const y = a * (prevOut + x - prevIn)
@@ -94,15 +102,23 @@ export function highPass(buf: Float32Array, cutoff: number, sampleRate: number):
   return buf
 }
 
-/** One-pole low-pass in place (cutoff in Hz). */
-export function lowPass(buf: Float32Array, cutoff: number, sampleRate: number): Float32Array {
+/** One-pole low-pass in place (cutoff in Hz). `circular`: see highPass. */
+export function lowPass(buf: Float32Array, cutoff: number, sampleRate: number, circular = false): Float32Array {
   const a = 1 - Math.exp((-2 * Math.PI * cutoff) / sampleRate)
   let y = 0
+  if (circular) {
+    for (let i = buf.length - warmupLength(buf.length, cutoff, sampleRate); i < buf.length; i++) y += a * (buf[i] - y)
+  }
   for (let i = 0; i < buf.length; i++) {
     y += a * (buf[i] - y)
     buf[i] = y
   }
   return buf
+}
+
+/** Samples needed for a one-pole state to forget its initial condition (≈ 40 time constants). */
+function warmupLength(n: number, cutoff: number, sampleRate: number): number {
+  return Math.min(n, Math.ceil((40 * sampleRate) / (2 * Math.PI * Math.max(1, cutoff))) + 16)
 }
 
 /**
@@ -158,7 +174,9 @@ export function rustleTexture(sampleRate: number, seconds: number, rng: Rng): Fl
     }
   }
   for (let i = 0; i < n; i++) noise[i] *= 0.18 + Math.min(1.6, env[i])
-  highPass(noise, 1400, sampleRate)
+  // circular: a cold filter start at sample 0 was a tick at every loop wrap (7 s, and
+  // 3.5 s later on the half-rotated right channel)
+  highPass(noise, 1400, sampleRate, true)
   return normalize(noise, 0.9)
 }
 
@@ -248,8 +266,8 @@ export function cricketChorus(sampleRate: number, seconds: number, voices: numbe
       addCircular(right, chirp, ((at % n) + n) % n, gr)
     }
   }
-  lowPass(left, 7000, sampleRate)
-  lowPass(right, 7000, sampleRate)
+  lowPass(left, 7000, sampleRate, true)
+  lowPass(right, 7000, sampleRate, true)
   const p = Math.max(peak(left), peak(right))
   if (p > 0) {
     for (let i = 0; i < n; i++) {

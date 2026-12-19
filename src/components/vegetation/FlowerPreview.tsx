@@ -16,10 +16,17 @@ import { createFlowerMaterial, NO_FADE } from './flowerMaterial'
  *   ?only=controls,atmosphere,terrain,preview&species=poppy&lod=0
  *   ?only=controls,atmosphere,terrain,preview&species=all&lod=1
  *
- * Parameters: species (name | all), lod (0|1|2), n (plants per bed, default 24),
+ * Parameters: species (name | id 0-8 | all), lod (0|1|2), n (plants per bed, default 24),
  * spread (bed radius in metres, default 0.9), dist (metres in front of the camera).
+ * Inverted World QA: add &cfdbg=<behaviour>[,<family>] (see flowerMaterial.ts).
  */
 const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '')
+
+function speciesFromParam(p: string): number {
+  const id = Number(p)
+  if (p.trim() !== '' && Number.isInteger(id)) return Math.max(0, Math.min(SPECIES.length - 1, id))
+  return SPECIES_INDEX[p as SpeciesName] ?? 0
+}
 
 export default function FlowerPreview() {
   const { meshes, dispose } = useMemo(() => {
@@ -31,7 +38,7 @@ export default function FlowerPreview() {
     const list =
       speciesParam === 'all'
         ? SPECIES.map((s) => s.id)
-        : [SPECIES_INDEX[speciesParam as SpeciesName] ?? 0]
+        : [speciesFromParam(speciesParam)]
     const pose = startup.cam ?? { ...WORLD.spawn }
     const yaw = pose.yawDeg * DEG2RAD
     const fwd = new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))

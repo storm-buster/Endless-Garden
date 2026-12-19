@@ -80,7 +80,38 @@ vec3 egSkyGradient(vec3 dir) {
 
   // Soft halo around the moon
   float muM = dot(dir, uMoonDirection);
-  col += uMoonGlow * (egPhaseHG(muM, 0.86) * 0.6 + egPhaseHG(muM, 0.5) * 0.25);
+  vec3 moonHalo = uMoonGlow * (egPhaseHG(muM, 0.86) * 0.6 + egPhaseHG(muM, 0.5) * 0.25);
+
+  // Inverted World (a uniform branch: skipped entirely in the garden)
+  if (uWorldState.z > 0.0) {
+    float b = uWorldState.z;
+    // the garden moon is eclipsed with its disc (sky.glsl), and its halo goes with it
+    moonHalo *= 1.0 - smoothstep(0.08, 0.5, b);
+    // blood-red glow hugging the horizon, gathered toward the blood moon's azimuth
+    vec2 mh = uBloodMoonDir.xz;
+    float mhl = length(mh);
+    float dl = length(dir.xz);
+    float azM = mhl > 1e-4 && dl > 1e-4 ? dot(dir.xz / dl, mh / mhl) * 0.5 + 0.5 : 0.5;
+    float side = pow(azM, mix(4.5, 0.7, uSkyHorizonGlow.a));
+    float hband = pow(oneMinus, 7.0) + 0.22 * pow(oneMinus, 2.2);
+    col += uSkyHorizonGlow.rgb * (side * hband) * (1.0 - smoothstep(0.0, -0.12, y));
+    // the blood moon's halo: a glowing crimson aura hugging the limb, a wide atmospheric
+    // red glow and a faint supernatural breathing (pulse + the crimson-pulse brightening)
+    if (uBloodMoon.x > 0.001) {
+      float muB = dot(dir, uBloodMoonDir);
+      float th = sqrt(max(2.0 - 2.0 * muB, 0.0));
+      float R = uBloodMoon.y;
+      float x = max(th - R, 0.0) / R;
+      float breath = 1.0 + 0.04 * sin(uTime * 0.29) + 0.6 * uBloodMoon.w;
+      float halo = 0.22 * exp(-x * 3.2) + 0.1 * exp(-x * 0.7) + 0.03 * exp(-th * 1.6);
+      // deeper red and wider in the horizon haze (the moon is low)
+      float lowB = 1.0 - smoothstep(0.0, 0.35, uBloodMoonDir.y);
+      vec3 hc = mix(vec3(0.42, 0.045, 0.04), vec3(0.5, 0.06, 0.03), lowB);
+      float lit = uBloodMoon.x * (0.03 + 0.97 * uBloodMoon.z);
+      col += hc * (halo * breath * lit * (1.0 + 0.6 * lowB * horizonT));
+    }
+  }
+  col += moonHalo;
 
   // Below the horizon blend toward the ground/haze colour (mostly hidden by terrain)
   float below = smoothstep(0.0, -0.18, y);
@@ -93,8 +124,23 @@ vec3 egSkyGradient(vec3 dir) {
 // Coverage-thresholded cloud shape at world xz, unclamped: < 0 outside the clouds (how far
 // below the coverage threshold), 0 at the rim .. 1 = dense cloud core.
 float egCloudShapeRaw(vec2 xz, float lod) {
-  float n = textureLod(uCloudMap, (xz + uCloudOffset.xy) * (1.0 / EG_CLOUD_BASE_PERIOD), lod).r;
   float cov = clamp(uCloudCoverage, 0.0, 1.0);
+  // Inverted World (uniform branch, skipped in the garden): the cloud deck closes in and
+  // winds into a slow vortex round the blood moon, with a thinner eye in front of it
+  if (uWorldState.z > 0.0) {
+    vec2 d = xz - uSkyVortex.xy;
+    float r2 = dot(d, d) / (uSkyVortex.z * uSkyVortex.z);
+    float ang = uSkyVortex.w * exp(-r2);
+    float c = cos(ang);
+    float s = sin(ang);
+    vec2 sxz = xz;
+    xz = uSkyVortex.xy + vec2(c * d.x - s * d.y, s * d.x + c * d.y);
+    // the eye: an angular clearing round the moon as seen from the camera
+    vec3 v = normalize(vec3(sxz.x - uCloudOrigin.x, EG_CLOUD_CORE - uCloudOrigin.y, sxz.y - uCloudOrigin.z));
+    float th = max(1.0 - dot(v, uBloodMoonDir), 0.0) / max(uBloodMoon.y * uBloodMoon.y, 1e-5);
+    cov = max(cov, uSkyInv.x) - uSkyInv.y * exp(-th * 0.16);
+  }
+  float n = textureLod(uCloudMap, (xz + uCloudOffset.xy) * (1.0 / EG_CLOUD_BASE_PERIOD), lod).r;
   float thr = 0.83 - 0.75 * cov;
   return (n - thr) / max(1.0 - thr, 0.05);
 }
@@ -176,6 +222,32 @@ vec4 egAtmosphereFog(vec3 worldPos) {
 
   float amount = 1.0 - (1.0 - hazeAmt) * (1.0 - mistAmt);
   vec3 col = amount > 1e-4 ? (hazeCol * hazeAmt + mistCol * mistAmt * (1.0 - hazeAmt)) / max(hazeAmt + mistAmt * (1.0 - hazeAmt), 1e-4) : hazeCol;
+
+  // Inverted World (uniform branches: skipped entirely in the garden)
+  if (uWorldState.z > 0.0) {
+    // red forward in-scatter toward the blood moon, strongest in the far haze
+    vec3 bl = uBloodMoonLight / max(max(uBloodMoonLight.r, max(uBloodMoonLight.g, uBloodMoonLight.b)), 1.0);
+    float fwdB = egPhaseHG(dot(rd, uBloodMoonDir), 0.72) * 4.0 * EG_PI;
+    col += bl * ((0.004 + 0.005 * fwdB) * hazeAmt * uWorldState.z);
+  }
+  if (uInvFog.w > 0.001) {
+    // a drifting patch of cold fog: soft column of radius z around xy, hugging the ground
+    vec2 o = ro.xz - uInvFog.xy;
+    vec2 dxz = delta.xz;
+    float a2 = max(dot(dxz, dxz), 1e-4);
+    float tc = clamp(-dot(o, dxz) / a2, 0.0, 1.0);
+    vec2 cp = o + dxz * tc;
+    float R = max(uInvFog.z, 1.0);
+    float inside = max(1.0 - dot(cp, cp) / (R * R), 0.0);
+    float chord = min(2.0 * R * sqrt(inside), sqrt(a2));
+    float yAt = mix(ro.y, worldPos.y, tc) - uMistBaseHeight;
+    float od = uInvFog.w * 0.022 * chord * inside * exp(-max(yAt, 0.0) * (1.0 / 16.0));
+    float pa = 1.0 - exp(-od);
+    vec3 pc = vec3(dot(hazeCol, vec3(0.3, 0.55, 0.15))) * vec3(0.86, 0.9, 1.04) * 1.15 + vec3(0.004, 0.004, 0.006);
+    float na = 1.0 - (1.0 - amount) * (1.0 - pa);
+    col = na > 1e-4 ? (pc * pa + col * amount * (1.0 - pa)) / max(na, 1e-4) : col;
+    amount = na;
+  }
   return vec4(col, clamp(amount, 0.0, 1.0));
 }
 

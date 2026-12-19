@@ -179,6 +179,9 @@ describe('input mapping', () => {
     expect(shortcutFor('C', 'KeyC')).toBe('cinematic')
     expect(shortcutFor('h', 'KeyH')).toBe('toggleUi')
     expect(shortcutFor('f', 'KeyF')).toBe('fullscreen')
+    expect(shortcutFor('i', 'KeyI')).toBe('world')
+    expect(shortcutFor('I', 'KeyI')).toBe('world')
+    expect(shortcutFor('Unidentified', 'KeyI')).toBe('world')
     expect(shortcutFor('x', 'KeyX')).toBeUndefined()
   })
 

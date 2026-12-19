@@ -3,6 +3,7 @@
  * Streaming soak test: long-distance exploration, hitch detection and leak detection.
  *
  *   node scripts/soak.mjs [--quality high] [--time 12] [--walk 40] [--speed 6] [--jumps 8]
+ *                         [--world garden|inverted] [--switch 9]   (toggle the world every 9 s while walking)
  *
  * 1. Loads the garden (capture mode), waits until every subsystem is ready.
  * 2. WALK: moves the camera continuously in a straight line at --speed m/s for --walk
@@ -45,6 +46,9 @@ const hour = Number(args.time ?? 12)
 const walkSeconds = Number(args.walk ?? 40)
 const speed = Number(args.speed ?? 6)
 const jumps = Number(args.jumps ?? 8)
+const startWorld = args.world === 'inverted' ? 'inverted' : 'garden'
+const switchEvery = Number(args.switch ?? 0)
+const tag = `${quality}${startWorld === 'inverted' ? '-inverted' : ''}${switchEvery > 0 ? '-switch' : ''}`
 const width = Number(args.width ?? 1280)
 const height = Number(args.height ?? 720)
 const outDir = path.join(root, 'tests', 'screenshots')
@@ -62,7 +66,7 @@ const server = await createServer({
 await server.listen()
 const baseUrl = (server.resolvedUrls?.local?.[0] ?? 'http://127.0.0.1:5173/').replace(/\/$/, '')
 
-await acquireGpuSlot(root, 'soak.mjs')
+await acquireGpuSlot(root, 'soak.mjs', args.igpu ? ['igpu'] : ['dgpu'])
 const { chromium } = await import('playwright-core')
 const browser = await chromium.launch({
   headless: true,
@@ -104,10 +108,10 @@ const sample = () =>
     }
   })
 
-const report = { quality, hour, walk: [], jumps: [], logs: [] }
+const report = { quality, hour, world: startWorld, switchEvery, walk: [], jumps: [], logs: [] }
 let exitCode = 0
 try {
-  const url = `${baseUrl}/?capture=1&freeze=1&ui=0&audio=0&quality=${quality}&time=${hour}`
+  const url = `${baseUrl}/?capture=1&freeze=1&ui=0&audio=0&quality=${quality}&time=${hour}&world=${startWorld}`
   await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120000 })
   if (!(await waitReady())) console.warn('scene never reported ready')
   await page.waitForTimeout(1500)
@@ -139,7 +143,9 @@ try {
   )
   for (let s = 0; s < walkSeconds; s++) {
     await page.waitForTimeout(1000)
+    if (switchEvery > 0 && s > 0 && s % switchEvery === 0) await page.evaluate(() => window.__garden.world.toggle())
     const smp = await sample()
+    smp.world = await page.evaluate(() => window.__garden.world.state())
     report.walk.push(smp)
   }
   await page.evaluate(() => {
@@ -168,7 +174,7 @@ try {
     report.jumps.push({ x, z, ...smp })
     console.log(`jump ${j} → (${x}, ${z})  geometries ${smp.geometries} textures ${smp.textures} calls ${smp.calls} heap ${smp.heapMB} MB`)
     if (j === jumps) {
-      const file = path.join(outDir, `soak-${quality}-far.png`)
+      const file = path.join(outDir, `soak-${tag}-far.png`)
       await page.screenshot({ path: file })
       report.farScreenshot = path.relative(root, file)
     }
@@ -193,7 +199,7 @@ try {
 } finally {
   report.logs = [...new Set(logs)]
   if (report.logs.some((l) => l.startsWith('[error]') || l.startsWith('[pageerror]'))) exitCode = 1
-  fs.writeFileSync(path.join(outDir, `soak-${quality}.report.json`), JSON.stringify(report, null, 2))
+  fs.writeFileSync(path.join(outDir, `soak-${tag}.report.json`), JSON.stringify(report, null, 2))
   if (report.logs.length) {
     console.log(`${report.logs.length} console message(s):`)
     for (const l of report.logs.slice(0, 30)) console.log('  ' + l.slice(0, 400))

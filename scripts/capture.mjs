@@ -38,7 +38,9 @@
  *   --worldts a,b,c     shots with the dimension transition pinned at a, b, c seconds (from the
  *                       starting world toward the other; labels <name>-w<t>; uses --time)
  *
- * Only EG_GPU_SLOTS (default 2) QA browsers render at once (scripts/lib/gpuSlot.mjs).
+ *   --dgpu              never fall back to the integrated GPU for this capture
+ *
+ * Only a few QA browsers render at once (scripts/lib/gpuSlot.mjs: 2 discrete + 1 integrated).
  *   --ui                keep the interface visible (hidden by default)
  *   --url <base>        use an already running server instead of starting one
  */
@@ -143,12 +145,15 @@ if (!baseUrl) {
 }
 
 // ---------------------------------------------------------------- browser
-await acquireGpuSlot(root, 'capture ' + (args.name ?? ''))
+// GPU slot: frame-rate measurements (--fps) always use the discrete GPU; plain visual captures
+// take the integrated GPU when both discrete slots are busy (--dgpu forces the discrete one).
+const pools = args.igpu ? ['igpu'] : args.fps || args.dgpu ? ['dgpu'] : ['dgpu', 'igpu']
+const slot = await acquireGpuSlot(root, 'capture ' + (args.name ?? ''), pools)
 const { chromium } = await import('playwright-core')
 // --force_high_performance_gpu: on dual-GPU laptops render on the discrete GPU (e.g. the
 // RTX 2050 instead of the integrated Radeon); ignored on single-GPU systems. --igpu opts out.
 const gpuArgs = ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-gpu-rasterization']
-if (!args.igpu) gpuArgs.push('--force_high_performance_gpu')
+if (slot.pool === 'dgpu') gpuArgs.push('--force_high_performance_gpu')
 if (args.uncapped) gpuArgs.push('--disable-gpu-vsync', '--disable-frame-rate-limit')
 let browser
 try {

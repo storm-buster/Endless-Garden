@@ -3,6 +3,7 @@ import { Vector3 } from 'three'
 import {
   computeEnvironment,
   createEnvironmentState,
+  createWorldInput,
   type EnvironmentState,
 } from '../../src/systems/lighting/environment'
 import { moonDirection, sunDirection, SUNRISE_HOUR, SUNSET_HOUR } from '../../src/systems/time/celestial'
@@ -118,6 +119,40 @@ describe('environment timeline', () => {
 
   it('keyframes are sorted and unique', () => {
     for (let i = 1; i < ENV_KEYFRAMES.length; i++) expect(ENV_KEYFRAMES[i].h).toBeGreaterThan(ENV_KEYFRAMES[i - 1].h)
+  })
+})
+
+/** Every number / boolean of the state (colours and vectors by component), keyed by path. */
+function flatten(o: unknown, prefix = '', out = new Map<string, number | boolean>()): Map<string, number | boolean> {
+  if (typeof o === 'number' || typeof o === 'boolean') out.set(prefix, o)
+  else if (o && typeof o === 'object') {
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) {
+      if (typeof v !== 'function') flatten(v, prefix ? `${prefix}.${k}` : k, out)
+    }
+  }
+  return out
+}
+
+describe('garden unchanged by the Inverted World', () => {
+  it('is bit-identical at blend 0 for every field over the whole day', () => {
+    const garden = createEnvironmentState()
+    const blended = createEnvironmentState()
+    const world = createWorldInput()
+    // amounts that must have no effect while the blend and the fracture are 0
+    world.moonBreath = 0.7
+    const bad: string[] = []
+    let fields = 0
+    for (let m = 0; m <= 24 * 60; m += 3) {
+      const h = m / 60 + 0.0013
+      const a = flatten(computeEnvironment(h, garden))
+      const b = flatten(computeEnvironment(h, blended, world))
+      for (const [k, v] of a) {
+        fields++
+        if (!Object.is(b.get(k), v) && bad.length < 8) bad.push(`${k} @ ${h.toFixed(3)} h: ${b.get(k)} ≠ ${v}`)
+      }
+    }
+    expect(bad).toEqual([])
+    expect(fields).toBeGreaterThan(30000)
   })
 })
 

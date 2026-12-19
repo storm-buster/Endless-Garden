@@ -3,6 +3,8 @@ import { timeState } from '../time/timeState'
 import { cameraState } from '../camera/cameraState'
 import { DEG2RAD } from '../../utils/math'
 import { worldState, type WorldId } from '../world/worldState'
+import { environmentState } from '../lighting/environment'
+import { isQualityLevel } from '../../config/quality'
 
 /**
  * Readiness + diagnostics bridge used by automated captures (scripts/capture.mjs,
@@ -41,6 +43,18 @@ interface GardenDebugBridgeFull extends GardenDebugBridge {
   teleport: (x: number, z: number, yawDeg?: number, pitchDeg?: number) => void
   camera: () => { x: number; y: number; z: number; yaw: number; pitch: number }
   world: GardenWorldDebug
+  /** read-only snapshot of the live environment (QA) */
+  env: () => {
+    hour: number
+    keyIntensity: number
+    ambientIntensity: number
+    exposure: number
+    saturation: number
+    fog: number
+    zenith: [number, number, number]
+    horizon: [number, number, number]
+  }
+  setQuality: (q: string) => void
 }
 
 const bridge: GardenDebugBridgeFull = {
@@ -72,6 +86,19 @@ const bridge: GardenDebugBridgeFull = {
     yaw: cameraState.yaw,
     pitch: cameraState.pitch,
   }),
+  env: () => ({
+    hour: environmentState.hour,
+    keyIntensity: environmentState.keyLightIntensity,
+    ambientIntensity: environmentState.ambientIntensity,
+    exposure: environmentState.exposure,
+    saturation: environmentState.saturation,
+    fog: environmentState.fogDensity,
+    zenith: [environmentState.skyZenith.r, environmentState.skyZenith.g, environmentState.skyZenith.b],
+    horizon: [environmentState.skyHorizon.r, environmentState.skyHorizon.g, environmentState.skyHorizon.b],
+  }),
+  setQuality: (q) => {
+    if (isQualityLevel(q)) gardenStore.getState().setQuality(q)
+  },
   world: {
     toggle: () => gardenStore.getState().toggleWorld(),
     set: (world) => gardenStore.getState().setWorld(world),

@@ -19,9 +19,11 @@ import { FRAME_PRIORITY } from '../../config/frame'
 import { useQuality } from '../../hooks/useQuality'
 import { useSubsystemReady } from '../../hooks/useSubsystemReady'
 import { sharedUniforms, withSharedUniforms } from '../../systems/lighting/sharedUniforms'
-import { activeCount, createFireflyData, type FireflyData } from '../../systems/effects/fireflyModel'
+import { activeCount, createFireflyData, effectiveActivity, ffWorld, type FireflyData } from '../../systems/effects/fireflyModel'
 import { FireflyLightPicker } from '../../systems/effects/fireflyLights'
 import { fireflyFragmentShader, fireflyVertexShader } from '../../shaders/particles/fireflyShaders'
+import { worldUniforms } from '../../systems/world/worldUniforms'
+import { worldState } from '../../systems/world/worldState'
 import { srgb } from '../../utils/color'
 
 /**
@@ -41,10 +43,163 @@ import { srgb } from '../../utils/color'
  * Debug: `?fxdebug=1` draws magenta markers at the light proxies and logs the picker cost;
  * add `&fxgpu=1` (GPU time of the draw), `&fxab=all|mesh|lights` (in-session A/B frame
  * cost), `&fxlightgain=N` (light proxy gain) or `&fxcount=N` (cap the drawn instances).
+ *
+ * Inverted World (see the second half of fireflyModel.glsl): dim crimson fireflies and pale
+ * floating lights, irregular blinking, lockstep groups, vanishing groups, watching pairs,
+ * gatherings round the viewer and the mass freeze. The model runs on `uFfClock`, a clock that
+ * equals uTime until a freeze happens, stands still while frozen and resumes without a jump.
+ * Freezes come from the event manager (uInvFlies.x, uInvGaze.z) and from a rare schedule of
+ * our own in the settled Inverted World; the transition's hush slows the clock as well.
+ * Debug: `?flyfreeze=1` freezes 3 s after load for 5 s (`?flyfreeze=start,duration` in s),
+ * `?flygather=1` gathers the lights round the viewer 3 s after load for 12 s (same syntax);
+ * console: `window.__fireflies.{freeze(s), gather(s), state()}`.
  */
 const PALETTE = [srgb('#d4ff60'), srgb('#f2e27a'), srgb('#ffbe55')] as const
+/** Inverted World sprite colours: crimson, pale cold white, muted burgundy */
+const INV_PALETTE = [srgb('#ff2244'), srgb('#dfe6f4'), srgb('#a3123a')] as const
+/** their light on the flowers (crimson lifted so the red stays readable on dark petals) */
+const INV_LIGHT_PALETTE = [srgb('#ff2a48'), srgb('#e4ecff'), srgb('#c01a3c')] as const
 
 const QUERY = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+
+function parseWindow(key: string, start: number, duration: number): [number, number] | null {
+  const v = QUERY?.get(key)
+  if (!v || v === '0') return null
+  const parts = v.split(',').map(Number)
+  if (parts.length === 2 && parts.every(Number.isFinite)) return [parts[0], parts[1]]
+  return [start, duration]
+}
+/** debug: `?flyfreeze=1` (3 s after load, for 5 s) or `?flyfreeze=start,duration` */
+const DEBUG_FREEZE = parseWindow('flyfreeze', 3, 5)
+/** debug: `?flygather=1` (3 s after load, for 12 s) or `?flygather=start,duration` */
+const DEBUG_GATHER = parseWindow('flygather', 3, 12)
+
+/** The firefly clock: freeze and gather state (CPU side of uFfClock / uFfInv). */
+interface FlyClock {
+  /** seconds the clock has stood still in total (clock = uTime - frozen) */
+  frozen: number
+  /** current freeze amount 0..1 (eased: a sudden stop, a gentler restart) */
+  freeze: number
+  /** own gather amount 0..1 (eased) */
+  gather: number
+  /** own schedule (settled Inverted World only): next freeze / gather start and their end */
+  nextFreeze: number
+  freezeEnd: number
+  nextGather: number
+  gatherEnd: number
+  /** console overrides: end times (uTime) */
+  manualFreezeEnd: number
+  manualGatherEnd: number
+  /** for the debug log */
+  wasFrozen: boolean
+}
+
+function createFlyClock(): FlyClock {
+  return {
+    frozen: 0,
+    freeze: 0,
+    gather: 0,
+    nextFreeze: -1,
+    freezeEnd: -1,
+    nextGather: -1,
+    gatherEnd: -1,
+    manualFreezeEnd: -1,
+    manualGatherEnd: -1,
+    wasFrozen: false,
+  }
+}
+
+/** Own schedule in the settled Inverted World: rare mass freezes and gatherings. */
+const FREEZE_GAP: [number, number] = [70, 160]
+const FREEZE_LENGTH: [number, number] = [2.5, 5]
+const GATHER_GAP: [number, number] = [110, 240]
+const GATHER_LENGTH: [number, number] = [14, 22]
+/** the transition's hush slows the lights down (life stops) */
+const HUSH_SLOW = 0.55
+
+function between([lo, hi]: [number, number]): number {
+  return lo + (hi - lo) * Math.random()
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
+
+/**
+ * Advances the firefly clock by `dt` real seconds (uTime = `now`) and writes the inverted
+ * inputs of the model: `ffWorld` (CPU twin) and `uFfInv` (GPU). Returns the model clock.
+ */
+function stepFlyClock(c: FlyClock, now: number, dt: number, inv: Vector4): number {
+  const blend = worldState.blend
+  const settled = blend >= 0.999 && !worldState.transitioning
+  if (settled) {
+    if (c.nextFreeze < 0) c.nextFreeze = now + between([25, 60])
+    if (c.nextGather < 0) c.nextGather = now + between([45, 120])
+    if (now >= c.nextFreeze) {
+      c.freezeEnd = now + between(FREEZE_LENGTH)
+      c.nextFreeze = c.freezeEnd + between(FREEZE_GAP)
+    }
+    if (now >= c.nextGather) {
+      c.gatherEnd = now + between(GATHER_LENGTH)
+      c.nextGather = c.gatherEnd + between(GATHER_GAP)
+    }
+  } else {
+    c.nextFreeze = -1
+    c.nextGather = -1
+    c.freezeEnd = -1
+    c.gatherEnd = -1
+  }
+  const inWindow = (w: [number, number] | null) => (w !== null && now >= w[0] && now < w[0] + w[1] ? 1 : 0)
+  const fl = worldUniforms.uInvFlies.value
+  const gaze = worldUniforms.uInvGaze.value
+  // only where the Inverted World is: never freezes the garden
+  const gate = smoothstep(0.5, 0.95, blend)
+  const freezeTarget =
+    gate *
+    Math.max(
+      Math.min(1, Math.max(0, fl.x)),
+      Math.min(1, Math.max(0, gaze.z)),
+      now < c.freezeEnd ? 1 : 0,
+      now < c.manualFreezeEnd ? 1 : 0,
+      inWindow(DEBUG_FREEZE),
+    )
+  // a sudden stop (~0.2 s), a slower restart (~0.7 s)
+  const rate = freezeTarget > c.freeze ? 5 : 1.4
+  c.freeze += Math.max(-rate * dt, Math.min(rate * dt, freezeTarget - c.freeze))
+  const slow = Math.max(c.freeze, HUSH_SLOW * worldState.hush)
+  c.frozen += dt * slow
+  if (DEBUG_FREEZE && (c.freeze > 0.99) !== c.wasFrozen) {
+    c.wasFrozen = c.freeze > 0.99
+    console.warn(`[ff] mass freeze ${c.wasFrozen ? 'start' : 'end'} at ${now.toFixed(2)} s (clock ${(now - c.frozen).toFixed(2)} s)`)
+  }
+
+  const gatherTarget = Math.max(now < c.gatherEnd ? 1 : 0, now < c.manualGatherEnd ? 1 : 0, inWindow(DEBUG_GATHER))
+  c.gather += Math.max(-dt / 5, Math.min(dt / 3.5, gatherTarget * gate - c.gather))
+  const gather = blend > 0 ? Math.max(c.gather, Math.min(1, Math.max(0, fl.z))) : 0
+
+  inv.set(gather, ffWorld.floor, c.freeze, 0)
+  const ws = worldUniforms.uWorldState.value
+  const wave = worldUniforms.uWorldWave.value
+  const fx = worldUniforms.uWorldFx.value
+  const at = worldUniforms.uInvFliesAt.value
+  ffWorld.outer = ws.x
+  ffWorld.inner = ws.y
+  ffWorld.waveX = wave.x
+  ffWorld.waveZ = wave.y
+  ffWorld.waveR = wave.z
+  ffWorld.waveW = wave.w
+  ffWorld.fracture = fx.x
+  ffWorld.reduced = fx.w
+  ffWorld.day = sharedUniforms.uDayFactor.value
+  ffWorld.gather = gather
+  ffWorld.vanish = fl.y
+  ffWorld.vanishX = at.x
+  ffWorld.vanishZ = at.y
+  ffWorld.vanishR = at.z
+  return now - c.frozen
+}
+
 const DEBUG = QUERY?.get('fxdebug') === '1'
 /** debug: `?fxdebug=1&fxlightgain=0` switches the light proxies off for A/B comparisons */
 const DEBUG_LIGHT_GAIN = DEBUG && QUERY?.has('fxlightgain') ? Number(QUERY.get('fxlightgain')) : null
@@ -87,6 +242,11 @@ function buildFireflies(data: FireflyData) {
       uFfColorA: { value: PALETTE[0] },
       uFfColorB: { value: PALETTE[1] },
       uFfColorC: { value: PALETTE[2] },
+      uFfInvColorA: { value: INV_PALETTE[0] },
+      uFfInvColorB: { value: INV_PALETTE[1] },
+      uFfInvColorC: { value: INV_PALETTE[2] },
+      uFfClock: { value: 0 },
+      uFfInv: { value: new Vector4(0, ffWorld.floor, 0, 0) },
     }),
     vertexShader: fireflyVertexShader,
     fragmentShader: fireflyFragmentShader,
@@ -220,6 +380,25 @@ export default function Fireflies() {
 
   const debugStats = useRef({ timer: 0, frames: 0, sum: 0, max: 0, evaluated: 0, benchDone: false })
   const abStats = useRef({ hidden: false, flip: -1, last: -1, logAt: -1, frames: [0, 0], ms: [0, 0], windows: 0 })
+  const flyClock = useMemo(createFlyClock, [])
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const w = window as Window & { __fireflies?: unknown }
+    w.__fireflies = {
+      /** freeze every Inverted World light for `s` seconds */
+      freeze: (s = 4) => {
+        flyClock.manualFreezeEnd = sharedUniforms.uTime.value + s
+      },
+      /** gather the lights round the viewer for `s` seconds */
+      gather: (s = 15) => {
+        flyClock.manualGatherEnd = sharedUniforms.uTime.value + s
+      },
+      state: () => ({ ...flyClock, clock: sharedUniforms.uTime.value - flyClock.frozen, world: { ...ffWorld } }),
+    }
+    return () => {
+      delete w.__fireflies
+    }
+  }, [flyClock])
   useFrame((_, delta) => {
     const ab = abStats.current
     if (DEBUG_AB && debugStats.current.benchDone) {
@@ -259,21 +438,28 @@ export default function Fireflies() {
     u.uFfCoreMinPx.value = 0.95 * Math.max(1, _size.y / 800)
     u.uFfMaxPx.value = Math.max(24, _size.y * 0.12)
 
+    // the firefly clock (stands still during a mass freeze) and the Inverted World inputs
+    const now = sharedUniforms.uTime.value
+    const clock = stepFlyClock(flyClock, now, Math.min(Math.max(delta, 0), 0.25), u.uFfInv.value)
+    u.uFfClock.value = clock
+
     const activity = sharedUniforms.uFireflyActivity.value
-    system.geometry.instanceCount = activeCount(system.data, activity)
+    system.geometry.instanceCount = activeCount(system.data, effectiveActivity(activity))
     if (DEBUG_COUNT !== null && Number.isFinite(DEBUG_COUNT)) {
       system.geometry.instanceCount = Math.min(system.geometry.instanceCount, DEBUG_COUNT)
     }
 
     _forward.set(0, 0, -1).applyQuaternion(camera.quaternion)
     system.picker.update(
-      sharedUniforms.uTime.value,
+      clock,
       activity,
       camera.position,
       _forward,
       sharedUniforms.uFireflyLights.value,
       sharedUniforms.uFireflyLightColor.value,
       PALETTE,
+      INV_LIGHT_PALETTE,
+      now,
     )
     if (ab.hidden && AB_HIDE_LIGHTS) for (const l of sharedUniforms.uFireflyLights.value) l.w = 0
 

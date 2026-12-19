@@ -11,10 +11,19 @@ import {
 } from 'three'
 import { FRAME_PRIORITY } from '../../config/frame'
 import { birdFragmentShader, birdVertexShader } from '../../shaders/particles/birdShader'
-import { BIRDS_PER_FLOCK, BirdFlocks, MAX_FLOCKS, flockRate, type FlockView } from '../../systems/effects/birdFlocks'
+import {
+  BIRDS_PER_FLOCK,
+  BirdFlocks,
+  MAX_FLOCKS,
+  birdWorldPresence,
+  flockRate,
+  type BirdWorldPresence,
+  type FlockView,
+} from '../../systems/effects/birdFlocks'
 import { environmentState as env } from '../../systems/lighting/environment'
 import { sharedUniforms, withSharedUniforms } from '../../systems/lighting/sharedUniforms'
 import { terrainHeight } from '../../systems/terrain/heightField'
+import { worldState } from '../../systems/world/worldState'
 import { smoothstep } from '../../utils/math'
 
 /**
@@ -72,6 +81,9 @@ function birdGeometry(): InstancedBufferGeometry {
 
 const _size = new Vector2()
 const _view: FlockView = { x: 0, z: 0, yaw: 0 }
+const _presence: BirdWorldPresence = { life: 1, visibility: 1, scatter: 0 }
+/** seconds before the first flock returns once the garden is restored */
+const RETURN_DELAY = 4
 
 export function Birds() {
   const gl = useThree((s) => s.gl)
@@ -86,6 +98,7 @@ export function Birds() {
       uFlockB: { value: flocks.uniforms.b },
       uFlockC: { value: flocks.uniforms.c },
       uBirdVisibility: { value: 0 },
+      uBirdScatter: { value: 0 },
       uBirdPixelScale: { value: 620 },
     })
     const material = new ShaderMaterial({
@@ -98,7 +111,7 @@ export function Birds() {
     const mesh = new Mesh(geometry, material)
     mesh.name = 'birds'
     mesh.frustumCulled = false
-    return { flocks, geometry, material, mesh }
+    return { flocks, geometry, material, mesh, gone: false }
   }, [])
 
   useEffect(() => {
@@ -114,7 +127,10 @@ export function Birds() {
     gl.getDrawingBufferSize(_size)
     u.uBirdPixelScale.value = camera.projectionMatrix.elements[5] * 0.5 * _size.y
     const day = smoothstep(0.35, 0.75, env.dayFactor)
-    u.uBirdVisibility.value = day
+    // Inverted World: the flocks flee in the hush, none fly there, they return after the settle
+    const p = birdWorldPresence(worldState, _presence)
+    u.uBirdVisibility.value = day * p.visibility
+    u.uBirdScatter.value = p.scatter
     const time = sharedUniforms.uTime.value
     const cam = camera.position
     // camera yaw (0 looks toward −Z, positive toward −X)
@@ -123,8 +139,17 @@ export function Birds() {
     _view.x = cam.x
     _view.z = cam.z
     _view.yaw = yaw
-    system.flocks.update(time, flockRate(env.phases) * day, _view)
-    system.mesh.visible = day > 0.001 && system.flocks.active > 0
+    const flocks = system.flocks
+    if (p.life <= 0.001) {
+      if (!system.gone) flocks.clear()
+      system.gone = true
+    } else if (system.gone && p.life >= 0.999) {
+      // the garden is restored: the first flock comes back from afar a few seconds later
+      system.gone = false
+      flocks.resume(time, RETURN_DELAY)
+    }
+    flocks.update(time, flockRate(env.phases) * day * (system.gone ? 0 : smoothstep(0.9, 1, p.life)), _view)
+    system.mesh.visible = day * p.visibility > 0.001 && flocks.active > 0
   }, FRAME_PRIORITY.effects)
 
   return <primitive object={system.mesh} />

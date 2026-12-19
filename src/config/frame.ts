@@ -18,6 +18,8 @@ export const FRAME_PRIORITY = {
   controls: -200,
   time: -150,
   world: -120,
+  /** Inverted World event manager (after the transition, before the environment reads its uniforms) */
+  events: -115,
   environment: -100,
   wind: -90,
   streaming: -60,

@@ -1,12 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { WIND_AXIS_X, WIND_AXIS_Z, windGustAt, windVector, windWave } from '../../src/systems/wind/windField'
+import {
+  WIND_AXIS_X,
+  WIND_AXIS_Z,
+  windFrontAt,
+  windGustAt,
+  windStillAt,
+  windVector,
+  windWave,
+} from '../../src/systems/wind/windField'
 import { windState } from '../../src/systems/wind/windState'
-import { updateWind } from '../../src/systems/wind/windSystem'
+import { invertedStrength, parseWindDebug, updateWind } from '../../src/systems/wind/windSystem'
 import { cameraState } from '../../src/systems/camera/cameraState'
 import { effectsUniforms } from '../../src/systems/effects/effectsUniforms'
 import { sharedUniforms } from '../../src/systems/lighting/sharedUniforms'
+import { worldUniforms } from '../../src/systems/world/worldUniforms'
+import { worldState } from '../../src/systems/world/worldState'
 import { mulberry32 } from '../../src/utils/math'
 
 const root = path.resolve(import.meta.dirname, '../..')
@@ -210,5 +220,203 @@ describe('wind system', () => {
     expect(at(-30)).toBeGreaterThan(at(30)) // long soft tail behind
     expect(at(-120)).toBeLessThan(0.01)
     restore(saved)
+  })
+})
+
+function saveWorld() {
+  const u = worldUniforms
+  return {
+    front: u.uInvFront.value.clone(),
+    still: u.uInvStill.value.clone(),
+    gaze: u.uInvGaze.value.clone(),
+    state: u.uWorldState.value.clone(),
+    blend: worldState.blend,
+    hush: worldState.hush,
+  }
+}
+
+function restoreWorld(s: ReturnType<typeof saveWorld>) {
+  const u = worldUniforms
+  u.uInvFront.value.copy(s.front)
+  u.uInvStill.value.copy(s.still)
+  u.uInvGaze.value.copy(s.gaze)
+  u.uWorldState.value.copy(s.state)
+  worldState.blend = s.blend
+  worldState.hush = s.hush
+}
+
+describe('Inverted World wind (twin of wind.glsl)', () => {
+  it('keeps the event and inverted constants in the shader', () => {
+    for (const c of [
+      'float egWindFrontAt(vec2 xz, float lag)',
+      'float egWindStillAt(vec2 xz)',
+      'u / 18.0',
+      '2.8 : 0.12',
+      'u / 6.5',
+      'xz * 0.021 + vec2(4.1, -2.3)',
+      'uInvStill.z * 0.6',
+      '0.62 + phase * 0.38',
+      '2.3 + phase * 1.7',
+      'phase * 23.0',
+      '0.3 + 0.1 * gust',
+      '1.15 + 0.2 * f1',
+      '1.0 + 0.9 * uInvFront.w',
+      'egWindFrontAt(xz, phase * 1.6)',
+    ]) {
+      expect(glsl, c).toContain(c)
+    }
+  })
+
+  it('global and patch stillness freeze the response', () => {
+    const saved = saveWorld()
+    const out: [number, number] = [0, 0]
+    windVector(10, 10, 0.3, 50, out)
+    const free = Math.hypot(out[0], out[1])
+    expect(free).toBeGreaterThan(0)
+    worldUniforms.uInvGaze.value.z = 1
+    windVector(10, 10, 0.3, 50, out)
+    expect(Math.hypot(out[0], out[1])).toBe(0)
+    worldUniforms.uInvGaze.value.z = 0
+    worldUniforms.uInvStill.value.set(0, 0, 30, 1)
+    expect(windStillAt(5, 5)).toBe(1)
+    expect(windStillAt(100, 0)).toBe(0)
+    windVector(10, 10, 0.3, 50, out)
+    expect(Math.hypot(out[0], out[1])).toBe(0)
+    windVector(200, 10, 0.3, 50, out)
+    expect(Math.hypot(out[0], out[1])).toBeGreaterThan(0)
+    restoreWorld(saved)
+  })
+
+  it('a gust front sweeps outward: sharp leading edge, long tail, pushing away from its origin', () => {
+    const saved = saveWorld()
+    worldUniforms.uInvFront.value.set(0, 0, 300, 1)
+    // along +z (the patchiness never removes the gust)
+    const prof = (r: number) => windFrontAt(0, r, 0)
+    expect(prof(300)).toBeGreaterThan(0.4)
+    expect(prof(330)).toBeLessThan(0.05) // 30 m ahead: still calm
+    expect(prof(250)).toBeGreaterThan(0.25) // 50 m behind: still blowing
+    expect(prof(250)).toBeGreaterThan(prof(350))
+    const out: [number, number] = [0, 0]
+    windVector(0, 300, 0.5, 10, out)
+    expect(out[1]).toBeGreaterThan(0.5) // pushed outward (+z)
+    windVector(0, 300, 0.5, 10, out)
+    expect(Math.hypot(out[0], out[1])).toBeLessThan(2.2)
+    // no event: no front
+    worldUniforms.uInvFront.value.set(0, 0, 300, 0)
+    expect(windFrontAt(0, 300, 0)).toBe(0)
+    restoreWorld(saved)
+  })
+
+  it('a ghost wave bows the meadow while the air falls dead', () => {
+    const saved = saveWorld()
+    const out: [number, number] = [0, 0]
+    windVector(500, -40, 0.2, 30, out)
+    const ambient = Math.hypot(out[0], out[1])
+    worldUniforms.uInvFront.value.set(0, 0, 200, -1)
+    windVector(500, -40, 0.2, 30, out)
+    expect(Math.hypot(out[0], out[1])).toBeCloseTo(ambient * 0.1, 6) // far from the swell: windless
+    // on the swell: bowed outward, even in total stillness
+    worldUniforms.uInvGaze.value.z = 1
+    windVector(200 - 0.2 * 1.6, 0, 0.2, 30, out)
+    expect(out[0]).toBeGreaterThan(0.95)
+    expect(Math.abs(out[1])).toBeLessThan(1e-3)
+    restoreWorld(saved)
+  })
+
+  it('inverted oscillators: slower, heavier sway', () => {
+    const saved = saveWorld()
+    const out: [number, number] = [0, 0]
+    const crossings = () => {
+      let n = 0
+      let prev = 0
+      let mean = 0
+      const s: number[] = []
+      for (let k = 0; k < 3000; k++) {
+        windVector(40, 40, 0.37, 100 + k / 30, out)
+        s.push(out[0] * windState.direction.x + out[1] * windState.direction.y)
+      }
+      mean = s.reduce((a, b) => a + b, 0) / s.length
+      for (const v of s) {
+        const sg = Math.sign(v - mean)
+        if (sg !== 0 && sg !== prev) n++
+        if (sg !== 0) prev = sg
+      }
+      return n
+    }
+    const garden = crossings()
+    worldUniforms.uWorldState.value.z = 1
+    const inverted = crossings()
+    expect(inverted).toBeLessThan(garden * 0.6)
+    restoreWorld(saved)
+  })
+})
+
+describe('Inverted World wind system', () => {
+  it('stage 1 hush stills the meadow, then the wind returns', () => {
+    const saved = snapshot()
+    const world = saveWorld()
+    cameraState.position.set(0, 2, 0)
+    worldState.hush = 1
+    for (let i = 0; i < 300; i++) updateWind(1 / 30)
+    expect(windState.strength).toBeLessThan(0.03)
+    for (const g of windState.gusts) expect(g.z).toBeLessThan(0.05)
+    const out: [number, number] = [0, 0]
+    windVector(3, 3, 0.4, 20, out)
+    expect(Math.hypot(out[0], out[1])).toBeLessThan(0.06)
+    worldState.hush = 0
+    updateWind(1 / 30)
+    expect(windState.strength).toBeGreaterThan(0.2)
+    restoreWorld(world)
+    restore(saved)
+  })
+
+  it('inverted character: irregular lulls, sudden direction shifts, fewer heavier gusts', () => {
+    const saved = snapshot()
+    const world = saveWorld()
+    cameraState.position.set(0, 2, 0)
+    const run = (blend: number) => {
+      worldState.blend = blend
+      let minS = Infinity
+      let maxS = -Infinity
+      let maxTurn = 0
+      let spawns = 0
+      const prevZ = windState.gusts.map((g) => g.z)
+      const heading: number[] = []
+      for (let i = 0; i < 30 * 900; i++) {
+        updateWind(1 / 30)
+        minS = Math.min(minS, windState.strength)
+        maxS = Math.max(maxS, windState.strength)
+        heading.push(Math.atan2(windState.direction.y, windState.direction.x))
+        windState.gusts.forEach((g, k) => {
+          if (prevZ[k] === 0 && g.z > 0) spawns++
+          prevZ[k] = g.z
+        })
+      }
+      for (let i = 90; i < heading.length; i++) maxTurn = Math.max(maxTurn, Math.abs(heading[i] - heading[i - 90]))
+      return { minS, maxS, maxTurn, spawns }
+    }
+    const garden = run(0)
+    const inv = run(1)
+    expect(garden.minS).toBeGreaterThan(0.2)
+    expect(inv.minS).toBeLessThan(0.1) // lulls
+    expect(inv.maxS).toBeLessThan(0.7)
+    expect(garden.maxTurn).toBeLessThan(0.15) // the garden only meanders
+    expect(inv.maxTurn).toBeGreaterThan(0.4) // sudden shifts (within 3 s)
+    expect(inv.spawns).toBeLessThan(garden.spawns * 0.75) // fewer gusts
+    for (let t = 0; t < 2000; t += 0.5) {
+      const s = invertedStrength(t)
+      expect(s).toBeGreaterThanOrEqual(0)
+      expect(s).toBeLessThan(0.7)
+    }
+    restoreWorld(world)
+    restore(saved)
+  })
+
+  it('parses the debug event parameters', () => {
+    expect(parseWindDebug('').front).toBeNull()
+    expect(parseWindDebug('?invfront=1').front).toEqual({ amp: 1, dist: 300, speed: 14, period: 30 })
+    expect(parseWindDebug('?invfront=-1,80,0').front).toEqual({ amp: -1, dist: 80, speed: 0, period: 30 })
+    expect(parseWindDebug('?invfront=0').front).toBeNull()
+    expect(parseWindDebug('?invstill=1&invgaze=0.5')).toMatchObject({ still: 1, gaze: 0.5 })
   })
 })

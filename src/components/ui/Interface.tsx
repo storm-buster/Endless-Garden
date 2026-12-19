@@ -33,6 +33,7 @@ export default function Interface() {
   const hasEntered = useGardenStore((s) => s.hasEntered)
   const uiVisible = useGardenStore((s) => s.uiVisible)
   const touch = useGardenStore((s) => s.inputMode === 'touch')
+  const world = useGardenStore((s) => s.world)
   // the intro stays mounted while it fades out
   const [introMounted, setIntroMounted] = useState(() => !gardenStore.getState().hasEntered)
   const onIntroDone = useCallback(() => setIntroMounted(false), [])
@@ -137,6 +138,7 @@ export default function Interface() {
       data-idle="false"
       data-capture={startup.capture || undefined}
       data-touch={touch || undefined}
+      data-world={world}
     >
       {introMounted && <IntroOverlay onEntered={onIntroDone} />}
       {hasEntered && uiVisible && !startup.capture && <Hints entered={hasEntered} />}

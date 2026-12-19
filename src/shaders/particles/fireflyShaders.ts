@@ -26,26 +26,34 @@ uniform float uFfMaxPx;        // largest sprite radius (px)
 uniform vec3 uFfColorA;        // yellow-green
 uniform vec3 uFfColorB;        // warm yellow
 uniform vec3 uFfColorC;        // amber
+uniform vec3 uFfInvColorA;     // Inverted World: crimson
+uniform vec3 uFfInvColorB;     // Inverted World: pale cold white
+uniform vec3 uFfInvColorC;     // Inverted World: muted burgundy
 
 varying vec2 vFfUv;
 varying vec3 vFfColor;
 varying float vFfCoreK;
+varying float vFfSep;
 
 vec3 ffColor(float key) {
   return key < FF_AMBER_KEY ? mix(uFfColorA, uFfColorB, pow(key / FF_AMBER_KEY, 1.3)) : uFfColorC;
 }
 
+vec3 ffInvColor(float key, float pale) {
+  return pale > 0.5 ? uFfInvColorB : mix(uFfInvColorA, uFfInvColorC, key * key);
+}
+
 void main() {
-  float fade;
-  vec2 home = ffHome(aFfA, cameraPosition.xz, fade);
-  vec2 cl = ffCluster(home, aFfE.x);
+  vec3 pos;
   float flash;
-  float bright = ffBrightness(aFfC, aFfD, aFfE, aFfB.z, home, cl.x * fade, cl.y, uFireflyActivity, uTime, flash);
+  float ib;
+  float pair;
+  float bright = ffEvaluate(aFfA, aFfB, aFfC, aFfD, aFfE, cameraPosition.xz, uFfClock, pos, flash, ib, pair);
   if (bright < 0.002) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // degenerate: culled
+    vFfSep = 0.0;
     return;
   }
-  vec3 pos = ffPosition(aFfA, aFfB, aFfE, home, flash, uFireflyActivity, uTime);
   vec4 mv = viewMatrix * vec4(pos, 1.0);
   float dist = max(-mv.z, 0.05);
   float pxPerM = uFfPixelScale / dist;
@@ -60,12 +68,21 @@ void main() {
 
   float fogT = 1.0 - egAtmosphereFog(pos).a;
   float nearFade = smoothstep(0.15, 0.55, dist);
-  vFfColor = ffColor(aFfD.x) * (bright * dim * fogT * nearFade * uFfGain);
+  vec3 col = ffColor(aFfD.x);
+  float sepPx = 0.0;
+  if (ib > 0.0) {
+    col = mix(col, ffInvColor(aFfD.x, ffInvIsPale(ffInvHash(aFfE.w))), ib);
+    // watching pairs: two lights side by side (the quad widens, the fragment mirrors the core)
+    sepPx = pair * ib * max(FF_INV_EYE_SEP * pxPerM, FF_INV_EYE_SEP_PX * coreC);
+  }
+  vFfColor = col * (bright * dim * fogT * nearFade * uFfGain);
   float k = haloPx / coreC;
   vFfCoreK = 2.0 * k * k;
-  vFfUv = position.xy;
+  float s = sepPx / haloPx;
+  vFfSep = s;
+  vFfUv = vec2(position.x * (1.0 + s), position.y);
 
-  mv.xy += position.xy * (haloPx / pxPerM);
+  mv.xy += position.xy * (vec2(haloPx + sepPx, haloPx) / pxPerM);
   gl_Position = projectionMatrix * mv;
 }
 `
@@ -75,9 +92,12 @@ ${fireflyDefines()}
 varying vec2 vFfUv;
 varying vec3 vFfColor;
 varying float vFfCoreK;
+varying float vFfSep;
 
 void main() {
-  float r2 = dot(vFfUv, vFfUv);
+  // mirrored about the centre: a single light when vFfSep == 0, two side by side otherwise
+  vec2 uv = vec2(abs(vFfUv.x) - vFfSep, vFfUv.y);
+  float r2 = dot(uv, uv);
   float core = exp(-r2 * vFfCoreK);
   // glow concentrated toward the lantern with a faint wide skirt
   float halo = (0.62 * exp(-r2 * 10.0) + 0.38 * exp(-r2 * 2.6)) * max(1.0 - r2, 0.0);

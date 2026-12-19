@@ -18,17 +18,26 @@ import {
   PETAL_VERTEX_PARS,
 } from '../../shaders/particles/petalShader'
 import { environmentState as env } from '../../systems/lighting/environment'
+import { sharedUniforms } from '../../systems/lighting/sharedUniforms'
 import { windState } from '../../systems/wind/windState'
+import { worldState } from '../../systems/world/worldState'
 import { srgb } from '../../utils/color'
 import { mulberry32, smoothstep } from '../../utils/math'
+import { petalsDrawn, worldBlendSpan, type WorldSpan } from './invertedWorld'
 
 /**
  * A few drifting petals (soft pink, white, the odd red one) tumbling on the breeze around
  * the viewer, mostly by day and in the golden hour. GPU-driven (see petalShader.ts); the
- * CPU only updates three uniforms per frame.
+ * CPU only updates a few uniforms per frame. In the Inverted World they rise instead,
+ * corrupted and torn, at any hour.
  */
 const TILE = 14
 const LAYER = 3.6
+/** Inverted World: petals rise at this fraction of their garden fall speed */
+const INVERTED_RISE = 0.55
+/** Inverted World petal visibility (independent of the hour) */
+const INVERTED_VISIBILITY = 0.7
+const _span: WorldSpan = { lo: 0, hi: 0 }
 
 const COLORS = [
   { c: srgb('#f6c9d4'), w: 0.34 }, // soft pink
@@ -116,6 +125,8 @@ function buildPetals(count: number) {
     uPetalHeight: { value: LAYER },
     uPetalVisibility: { value: 0 },
     uPetalDrift: { value: 0.3 },
+    uPetalInvVisibility: { value: 0 },
+    uPetalFallOffset: { value: 0 },
   }
   const set = createGardenMaterial({
     name: 'petals',
@@ -138,6 +149,7 @@ function buildPetals(count: number) {
   return {
     mesh,
     uniforms,
+    clock: { last: Number.NaN, offset: 0 },
     dispose: () => {
       base.dispose()
       geometry.dispose()
@@ -169,7 +181,18 @@ export function Petals({ count, enabled }: PetalsProps) {
     const breeze = 0.8 + 0.5 * smoothstep(0.3, 0.6, windState.strength)
     const vis = enabled ? Math.min(1, day * mood * breeze) : 0
     petals.uniforms.uPetalVisibility.value = vis
-    petals.mesh.visible = vis > 0.002
+    // Inverted World: withered petals rise at any hour (gravity reversed: the fall clock
+    // runs backwards at INVERTED_RISE × the fall speed; untouched while the garden is settled)
+    const invVis = enabled ? INVERTED_VISIBILITY : 0
+    petals.uniforms.uPetalInvVisibility.value = invVis
+    const time = sharedUniforms.uTime.value
+    const clock = petals.clock
+    const dt = Number.isNaN(clock.last) ? 0 : Math.min(0.1, Math.max(0, time - clock.last))
+    clock.last = time
+    if (worldState.blend > 0) clock.offset -= dt * worldState.blend * (1 + INVERTED_RISE)
+    petals.uniforms.uPetalFallOffset.value = clock.offset
+    const span = worldBlendSpan(worldState, _span)
+    petals.mesh.visible = petalsDrawn(vis, invVis, span) > 0.002
   }, FRAME_PRIORITY.effects)
 
   return <primitive object={petals.mesh} />

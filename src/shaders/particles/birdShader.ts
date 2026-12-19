@@ -19,6 +19,7 @@ uniform vec4 uFlockA[EG_MAX_FLOCKS];   // start x, start z, start time, duration
 uniform vec4 uFlockB[EG_MAX_FLOCKS];   // velocity x, velocity z, altitude (world y), count
 uniform vec4 uFlockC[EG_MAX_FLOCKS];   // type (0 loose, 1 V), seed, spacing, wingspan
 uniform float uBirdVisibility;
+uniform float uBirdScatter;             // 0..1 Inverted World stage 1: the flocks burst apart and flee
 uniform float uBirdPixelScale;          // px per metre at 1 m
 varying vec3 vBirdNormal;
 varying vec3 vBirdWorld;
@@ -73,10 +74,20 @@ void main() {
   off *= C.z;
   vec3 base = vec3(centre.x, B.z, centre.y) + R * off.x + U * (off.y + 1.2 * sin(t * 0.37 + seed * 4.0)) + F * off.z;
 
+  // Inverted World, stage 1 (hush): the flock bursts apart, every bird fleeing outward,
+  // upward and ahead, wings beating hard (uBirdScatter = 0 in the garden: no change)
+  float sc = uBirdScatter;
+  if (sc > 0.0) {
+    float hs1 = fract(sin(seed * 91.7) * 4375.85);
+    float hs2 = fract(sin(seed * 27.3) * 2631.7);
+    vec3 dirOut = normalize(R * (off.x + hs1 - 0.5) + U * (abs(off.y) + 0.5 + hs2) + F * (off.z + hs2 - 0.5) + vec3(0.0, 0.3, 0.0));
+    base += (dirOut * (40.0 + 45.0 * hs1) + F * 30.0 + U * 18.0) * (sc * sc);
+  }
+
   // wing beat: V birds beat slowly and glide often; small birds beat fast in bursts
   float freq = isV ? 2.6 + 0.6 * fract(seed * 0.73) : 5.2 + 1.6 * fract(seed * 0.73);
   float burst = isV ? smoothstep(-0.35, 0.35, sin(t * 0.45 + seed * 3.0)) : smoothstep(-0.7, 0.1, sin(t * 1.3 + seed * 5.0));
-  float amp = mix(0.12, 1.0, burst);
+  float amp = mix(mix(0.12, 1.0, burst), 1.0, sc);
   float theta = amp * 0.62 * sin(t * freq * 6.2831853 + seed * 6.2831853) + (1.0 - amp) * 0.08;
 
   // size: real wingspan, scaled up with distance to stay readable

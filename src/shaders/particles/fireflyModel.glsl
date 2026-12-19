@@ -90,23 +90,30 @@ float ffBreathe(float lane, float t) {
   return 0.72 + 0.28 * sin(t * (0.05 + 0.04 * fract(lane * 0.0731)) + lane);
 }
 
-// Emitted brightness before the view-dependent terms. `vis` = cluster visibility × wrap fade.
-float ffBrightness(vec4 c, vec4 d, vec4 e, float lane, vec2 home, float vis, float core, float activity, float t, out float flash) {
+// Fracture (transition stage 2, uWorldFx.x): the blink clock stutters (0 when settled).
+float ffBlinkTime(float lane, float t) {
+  return uWorldFx.x > 0.0 ? t + uWorldFx.x * FF_FRACTURE_JITTER * egNoise(vec2(t * 0.45, lane + 17.0)) : t;
+}
+
+// Emitted brightness before the view-dependent terms. `vis` = cluster visibility × wrap fade,
+// `tb` = blink clock (ffBlinkTime). During the fracture the cluster cores fall out of step.
+float ffBrightness(vec4 c, vec4 d, vec4 e, float lane, vec2 home, float vis, float core, float activity, float t, float tb, out float flash) {
   flash = 0.0;
   float v = vis * ffEmergence(d.z, core, activity);
   if (v <= 0.0) return 0.0;
-  float own = ffOwnFlash(c, e.w, t);
-  float w = ffSyncWeight(home, core, t) * e.y;
+  float own = ffOwnFlash(c, e.w, tb);
+  float w = ffSyncWeight(home, core, t) * e.y * (1.0 - uWorldFx.x);
   flash = own + (ffSyncFlash(home, t) - own) * w;
   float ember = ffEmber(c, lane);
   return d.w * ffBreathe(lane, t) * (ember + (1.0 - ember) * flash) * v;
 }
 
-// World position: organic wandering flight with gentle pauses, hover/bob/occasional rise,
-// a small upward swoop while flashing, and a soft drift with the breeze.
-vec3 ffPosition(vec4 a, vec4 b, vec4 e, vec2 home, float flash, float activity, float t) {
+// Garden flight: xy = world xz (organic wandering with gentle pauses + a soft drift with the
+// breeze), z = height above the terrain (hover/bob/occasional rise, a small upward swoop while
+// flashing). During the fracture they hesitate (deeper pauses) and drift upward.
+vec3 ffGardenFlight(vec4 a, vec4 b, vec4 e, vec2 home, float flash, float activity, float t) {
   float lane = b.z;
-  float tau = b.y * (t + FF_PAUSE_DEPTH / e.z * sin(e.z * t + lane)) + lane * 1.37;
+  float tau = b.y * (t + (FF_PAUSE_DEPTH + FF_FRACTURE_HESITATE * uWorldFx.x) / e.z * sin(e.z * t + lane)) + lane * 1.37;
   float wx = egNoise(vec2(tau, lane)) + 0.35 * egNoise(vec2(tau * 2.3 + 7.1, lane + 2.1));
   float wz = egNoise(vec2(tau + 31.7, lane + 5.3)) + 0.35 * egNoise(vec2(tau * 2.3 - 4.3, lane + 8.9));
   vec2 xz = home + vec2(wx, wz) * b.x;
@@ -117,7 +124,247 @@ vec3 ffPosition(vec4 a, vec4 b, vec4 e, vec2 home, float flash, float activity, 
   float wave = egWindWave(xz);
   float gs = uWindStrength * (0.3 + 0.7 * wave) + egWindGustAt(xz) * (0.4 + 0.6 * wave);
   xz += uWindDirection * (gs * (0.35 + 0.25 * min(h, 2.0)));
-  return vec3(xz.x, egTerrainHeight(xz) + h, xz.y);
+  h += uWorldFx.x * (FF_FRACTURE_RISE + FF_FRACTURE_RISE_RANGE * fract(lane * 0.513));
+  return vec3(xz, h);
+}
+
+// World position of the garden model.
+vec3 ffPosition(vec4 a, vec4 b, vec4 e, vec2 home, float flash, float activity, float t) {
+  vec3 f = ffGardenFlight(a, b, e, home, flash, activity, t);
+  return vec3(f.x, egTerrainHeight(f.xy) + f.z, f.y);
+}
+
+// ---------------------------------------------------------------------------------------
+// The Inverted World. Every term below is weighted by the firefly's own world blend `ib`
+// (egWorldBlendAt at its home: the travelling front converts it as it passes); at ib == 0
+// none of it runs and the garden model above is untouched.
+//
+// Material uniforms (Fireflies.tsx):
+//   uFfClock  freezable model clock: equals uTime until a mass freeze happened, stands still
+//             while frozen and resumes without a jump
+//   uFfInv    x = gather round the viewer 0..1, y = activity floor (presence by day)
+//
+// Populations (hash of the id): dim crimson fireflies and pale white floating lights; a rare
+// far-layer minority become "watching" pairs (two lights side by side, see the vertex shader).
+uniform float uFfClock;
+uniform vec4 uFfInv;
+
+// Per-particle hashes: x = kind (top 24 bits) | b1 (low byte), y = u2 (top 24 bits) | bits.
+uvec2 ffInvHash(float id) {
+  return uvec2(egHash2(uvec2(uint(id), 40503u)), egHash2(uvec2(uint(id), 40504u)));
+}
+
+float ffInvIsPale(uvec2 hk) {
+  return egHashToUnit(hk.x) < FF_INV_PALE ? 1.0 : 0.0;
+}
+
+// World-anchored group (cell) of the home: x = hash (24 bits), y = second hash (8 bits).
+vec2 ffInvGroup(vec2 home) {
+  uint h = egHash2(uvec2(floor(home / FF_INV_CELL) + 65536.0));
+  return vec2(egHashToUnit(h), float(h & 255u) / 255.0);
+}
+
+// Lockstep: a minority of the groups now and then move and blink as one (crimson only).
+float ffInvLock(vec2 grp, float pale, float t) {
+  if (grp.x >= FF_INV_LOCK_SHARE || pale > 0.5) return 0.0;
+  return smoothstep(0.2, 0.6, sin(t * FF_INV_LOCK_RATE + grp.y * 6.2831853));
+}
+
+// Whole groups vanish: suddenly (~1 s), and come back slowly much later. 1 = present.
+float ffInvVanish(vec2 grp, float t) {
+  float x = t * FF_INV_VANISH_RATE + grp.y;
+  float n = floor(x);
+  float f = x - n;
+  uint h = egHash2(uvec2(uint(n), uint(grp.x * 16777216.0)));
+  if (egHashToUnit(h) >= FF_INV_VANISH_SHARE) return 1.0;
+  float a = 0.1 + 0.45 * float(h & 15u) / 15.0;
+  float b = a + 0.15 + 0.15 * float((h >> 4u) & 15u) / 15.0;
+  return 1.0 - smoothstep(a, a + FF_INV_VANISH_SNAP, f) * (1.0 - smoothstep(b, b + 0.05, f));
+}
+
+// The event manager's vanishing group (uInvFlies.y ramps 0 -> 1 near uInvFliesAt): the lights
+// go out one by one (`r` = per-particle order).
+float ffInvEventVanish(vec2 home, float r) {
+  if (uInvFlies.y <= 0.0) return 1.0;
+  float near = 1.0 - smoothstep(0.75, 1.0, length(home - uInvFliesAt.xy) / max(uInvFliesAt.z, 1e-3));
+  return 1.0 - near * smoothstep(r * 0.75, r * 0.75 + 0.25, uInvFlies.y);
+}
+
+// Gather round the viewer (near-layer crimson minority), each light joining at its own moment.
+float ffInvGather(vec4 a, uvec2 hk) {
+  if (uFfInv.x <= 0.0 || a.z > FF_NEAR_TILE + 0.5 || ((hk.y >> 4u) & 15u) != 0u || (hk.x & 255u) >= 128u || ffInvIsPale(hk) > 0.5) return 0.0;
+  float r = float(hk.y & 15u) / 15.0;
+  return smoothstep(r * 0.6, r * 0.6 + 0.4, uFfInv.x);
+}
+
+// Irregular crimson blinking: long dark gaps, hesitant stutters, sudden brief glows, a low
+// smoulder. Every pulse lasts >= ~0.3 s: unsettling, never a strobe. 0 at both cycle ends.
+float ffInvFlash(vec4 c, float id, float t) {
+  float x = t / (c.x * 1.6) + c.z;
+  float n = floor(x);
+  float f = x - n;
+  uint h = egHash2(uvec2(uint(n), uint(id) + 20011u));
+  float r = egHashToUnit(h);
+  float a = float(h & 255u) / 255.0;
+  if (r < 0.42) return 0.0;
+  if (r < 0.72) {
+    float x0 = 0.1 + 0.5 * a;
+    float w = 0.05;
+    return ffPulse((f - x0) / w) + 0.7 * ffPulse((f - x0 - w * 1.3) / w) + 0.45 * ffPulse((f - x0 - w * 2.9) / w);
+  }
+  if (r < 0.9) {
+    float u = (f - 0.1 - 0.6 * a) / 0.18;
+    float rise = mix(0.06, 0.3, uWorldFx.w);
+    return smoothstep(0.0, rise, u) * (1.0 - smoothstep(rise, 1.0, u));
+  }
+  float u = (f - 0.05 - 0.3 * a) / 0.6;
+  return 0.55 * smoothstep(0.0, 0.5, u) * (1.0 - smoothstep(0.5, 1.0, u));
+}
+
+// Pale floating lights: slow swells with long dark spells. 0 at both cycle ends.
+float ffInvGlow(vec4 c, float id, float t) {
+  float x = t / (c.x * 2.0) + c.z;
+  float n = floor(x);
+  float f = x - n;
+  uint h = egHash2(uvec2(uint(n), uint(id) + 30011u));
+  float j = egHashToUnit(h);
+  if (j < 0.35) return 0.0;
+  float u = (f - 0.05 - 0.4 * float(h & 255u) / 255.0) / 0.5;
+  return (0.6 + 0.4 * j) * smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.6, 1.0, u));
+}
+
+// Pale lights drift slowly against the wind: phase of the upwind glide (faded at both ends).
+float ffInvUpwindPhase(uvec2 hk, float t) {
+  return fract(t * FF_INV_UPWIND_RATE * (0.7 + 0.6 * float(hk.x & 255u) / 255.0) + egHashToUnit(hk.y));
+}
+
+// Watching pairs: visibility 0..1 (they come and go, both lights close together now and then).
+float ffInvEyes(float id, float dist, float t) {
+  float x = t * FF_INV_EYE_RATE + fract(id * 0.6180339);
+  float n = floor(x);
+  float f = x - n;
+  uint h = egHash2(uvec2(uint(n), uint(id) + 50021u));
+  if (egHashToUnit(h) >= FF_INV_EYE_ON) return 0.0;
+  float s = 0.1 + 0.4 * float(h & 255u) / 255.0;
+  float on = smoothstep(s, s + 0.06, f) * (1.0 - smoothstep(s + 0.3, s + 0.38, f));
+  float bl = fract(t * (0.17 + 0.1 * float((h >> 8u) & 15u) / 15.0));
+  float blink = 1.0 - smoothstep(0.0, 0.03, bl) * (1.0 - smoothstep(0.05, 0.09, bl));
+  return on * blink * smoothstep(FF_INV_EYE_NEAR, FF_INV_EYE_NEAR + 12.0, dist) * (1.0 - smoothstep(FF_INV_EYE_FAR - 30.0, FF_INV_EYE_FAR, dist));
+}
+
+float ffInvIsEye(vec4 a, uvec2 hk) {
+  return a.z > FF_INV_EYE_TILE && egHashToUnit(hk.y) < FF_INV_EYE_SHARE ? 1.0 : 0.0;
+}
+
+// Inverted brightness (before the view-dependent terms). `fade` = wrap fade, cl = ffCluster.
+float ffInvBrightness(vec4 a, vec4 c, vec4 d, vec4 e, vec2 home, vec2 cam, float fade, vec2 cl,
+                      uvec2 hk, vec2 grp, float lock, float g, float tb, float t, out float flash) {
+  flash = 0.0;
+  float act = max(uFireflyActivity, uFfInv.y);
+  float dayDim = 1.0 - FF_INV_DAY_DIM * uDayFactor;
+  if (ffInvIsEye(a, hk) > 0.5) {
+    return FF_INV_EYE_GAIN * dayDim * fade * ffEmergence(d.z, 1.0, act) * ffInvEyes(e.w, length(home - cam), t);
+  }
+  float pale = ffInvIsPale(hk);
+  float v = cl.x * fade;
+  if (pale > 0.5) {
+    float u = ffInvUpwindPhase(hk, t);
+    v *= smoothstep(0.0, 0.12, u) * (1.0 - smoothstep(0.88, 1.0, u));
+  }
+  v = max(v, g * fade);
+  v *= ffInvVanish(grp, t) * ffInvEventVanish(home, float(hk.y & 15u) / 15.0);
+  v *= ffEmergence(d.z, cl.y, act);
+  if (v <= 0.0) return 0.0;
+  float f = 0.0;
+  if (pale > 0.5) {
+    f = ffInvGlow(c, e.w, tb);
+  } else {
+    f = ffInvFlash(c, e.w, tb);
+    if (lock > 0.0) {
+      // the whole group blinks as one
+      f = mix(f, ffInvFlash(vec4(FF_INV_STEP_MIN * 1.5 + 4.0 * grp.y, 0.1, grp.x, 0.0), grp.x * 16777216.0, tb), lock);
+    }
+  }
+  flash = f;
+  float ember = pale > 0.5 ? FF_INV_EMBER_PALE : FF_INV_EMBER;
+  return d.w * (pale > 0.5 ? FF_INV_PALE_GAIN : FF_INV_GAIN) * dayDim * (ember + (1.0 - ember) * f) * v;
+}
+
+// Inverted flight: xy = world xz, z = height above the terrain. The lights hang still, then
+// glide to a new spot (stepped wander clock); lockstep groups make the same moves together;
+// they ignore the breeze (pale lights drift slowly against it); gatherers circle the viewer.
+vec3 ffInvFlight(vec4 a, vec4 b, vec4 e, vec2 home, vec2 cam, float flash, uvec2 hk, vec2 grp, float lock, float g, float t) {
+  float lane = b.z;
+  if (ffInvIsEye(a, hk) > 0.5) {
+    return vec3(home, FF_INV_EYE_HEIGHT + 0.45 * float(hk.x & 255u) / 255.0 + uWorldFx.x * FF_FRACTURE_RISE);
+  }
+  float pale = ffInvIsPale(hk);
+  float b1 = float(hk.x & 255u) / 255.0;
+  float x = t / (FF_INV_STEP_MIN + FF_INV_STEP_RANGE * b1) + lane;
+  float n = floor(x);
+  float tau = FF_INV_STEP * (n + smoothstep(0.62, 1.0, x - n)) + lane * 1.37;
+  float wx = egNoise(vec2(tau, lane)) + 0.35 * egNoise(vec2(tau * 2.3 + 7.1, lane + 2.1));
+  float wz = egNoise(vec2(tau + 31.7, lane + 5.3)) + 0.35 * egNoise(vec2(tau * 2.3 - 4.3, lane + 8.9));
+  vec2 off = vec2(wx, wz) * b.x;
+  if (lock > 0.0) {
+    float xg = t / (FF_INV_STEP_MIN + FF_INV_STEP_RANGE * grp.y) + grp.x * 64.0;
+    float ng = floor(xg);
+    float tg = FF_INV_STEP * (ng + smoothstep(0.62, 1.0, xg - ng)) + grp.x * 97.0;
+    float lg = grp.y * 256.0;
+    vec2 og = vec2(egNoise(vec2(tg, lg)), egNoise(vec2(tg + 31.7, lg + 5.3))) * FF_INV_LOCK_RADIUS;
+    off = mix(off, og, lock);
+  }
+  vec2 xz = home + off;
+  float h = pale > 0.5 ? a.w + FF_INV_PALE_LIFT + 1.4 * egHashToUnit(hk.y) : 0.12 + (a.w - 0.12) * 0.75;
+  h += 0.16 * egNoise(vec2(tau * 0.8 + 11.0, lane + 3.7));
+  h = max(h + FF_JSTROKE * flash, 0.12);
+  if (pale > 0.5) xz -= uWindDirection * (FF_INV_UPWIND * (ffInvUpwindPhase(hk, t) - 0.5));
+  if (g > 0.0) {
+    float ang = 6.2831853 * egHashToUnit(hk.y) + t * FF_INV_ORBIT;
+    vec2 target = cam + vec2(cos(ang), sin(ang)) * (FF_INV_RING_MIN + FF_INV_RING_RANGE * b1 * 2.0);
+    xz = mix(xz, target, g);
+    h = mix(h, 0.55 + 1.3 * float(hk.y & 15u) / 15.0, g);
+  }
+  h += uWorldFx.x * (FF_FRACTURE_RISE + FF_FRACTURE_RISE_RANGE * fract(lane * 0.513));
+  return vec3(xz, h);
+}
+
+// Full model. Returns the brightness (< 0.002: invisible, `pos` undefined) and writes the
+// world position, the flash, the firefly's world blend and its pair flag (watching pairs).
+float ffEvaluate(vec4 a, vec4 b, vec4 c, vec4 d, vec4 e, vec2 cam, float t,
+                 out vec3 pos, out float flash, out float ib, out float pair) {
+  pos = vec3(0.0);
+  pair = 0.0;
+  float fade;
+  vec2 home = ffHome(a, cam, fade);
+  vec2 cl = ffCluster(home, e.x);
+  ib = egWorldBlendAt(home);
+  float lane = b.z;
+  float tb = ffBlinkTime(lane, t);
+  float bg = 0.0;
+  float fg = 0.0;
+  if (ib < 1.0) bg = ffBrightness(c, d, e, lane, home, cl.x * fade, cl.y, uFireflyActivity, t, tb, fg);
+  if (ib <= 0.0) {
+    flash = fg;
+    if (bg < 0.002) return 0.0;
+    pos = ffPosition(a, b, e, home, flash, uFireflyActivity, t);
+    return bg;
+  }
+  uvec2 hk = ffInvHash(e.w);
+  vec2 grp = ffInvGroup(home);
+  float pale = ffInvIsPale(hk);
+  float lock = ffInvLock(grp, pale, t);
+  float g = ffInvGather(a, hk);
+  float fi = 0.0;
+  float bi = ffInvBrightness(a, c, d, e, home, cam, fade, cl, hk, grp, lock, g, tb, t, fi);
+  float bright = mix(bg, bi, ib);
+  flash = mix(fg, fi, ib);
+  if (bright < 0.002) return 0.0;
+  pair = ffInvIsEye(a, hk);
+  vec3 f = ffInvFlight(a, b, e, home, cam, flash, hk, grp, lock, g, t);
+  if (ib < 1.0) f = mix(ffGardenFlight(a, b, e, home, flash, uFireflyActivity, t), f, ib);
+  pos = vec3(f.x, egTerrainHeight(f.xy) + f.z, f.y);
+  return bright;
 }
 
 #endif

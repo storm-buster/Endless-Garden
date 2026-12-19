@@ -47,8 +47,18 @@ export function Lighting() {
     key.intensity = env.keyLightIntensity
     // shadows soften as the sun sinks and are gentle under moonlight
     const low = 1 - smoothstep(0.05, 0.45, env.keyLightDirection.y)
-    key.shadow.radius = lerp(2.0, 4.5, low)
-    key.shadow.intensity = env.keyIsSun ? lerp(0.92, 0.78, low) : 0.62
+    let radius = lerp(2.0, 4.5, low)
+    let shadow = env.keyIsSun ? lerp(0.92, 0.78, low) : 0.62
+    const b = env.worldBlend
+    if (b > 0) {
+      // Inverted World: long, soft, deep shadows under the blood moon, sharper where the
+      // weak sun takes over (continuous in the sun's share: no pop when the body changes)
+      const share = env.keySunShare
+      radius = lerp(radius, lerp(3.2, 6.0, low), b)
+      shadow = lerp(lerp(0.62, lerp(0.92, 0.78, low), share), lerp(0.74, lerp(0.86, 0.76, low), share), b)
+    }
+    key.shadow.radius = radius
+    key.shadow.intensity = shadow
 
     hemi.color.copy(env.ambientSky)
     hemi.groundColor.copy(env.ambientGround)

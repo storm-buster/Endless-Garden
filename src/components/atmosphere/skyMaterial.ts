@@ -1,10 +1,13 @@
-import { BackSide, ShaderMaterial } from 'three'
+import { BackSide, ShaderMaterial, type Texture } from 'three'
 import type { QualityPreset } from '../../config/quality'
 import { glslCommon } from '../../shaders/common'
 import skySrc from '../../shaders/atmosphere/sky.glsl?raw'
 import { withSharedUniforms } from '../../systems/lighting/sharedUniforms'
 import { GALAXY_CENTER, GALAXY_POLE } from '../../systems/lighting/atmosphereUniforms'
 import { CLOUD_MAP_SIZE } from './cloudMap'
+import { createMoonPlaceholder, MOON_MAP_SIZE_HIGH, MOON_MAP_SIZE_LOW } from './moonTexture'
+
+const moonPlaceholder = createMoonPlaceholder()
 
 /**
  * The dome is drawn *after* all opaque geometry (high renderOrder) with a depth test
@@ -45,6 +48,7 @@ void main() {
 #endif
 
   vec4 moon = egMoonDisc(dir, pixAngle);
+  vec3 skyBase = col;
 
   // night sky: stars and the Milky Way, turning with the celestial sphere
   if (uStarVisibility > 0.002 && dir.y > 0.0) {
@@ -64,15 +68,46 @@ void main() {
     col += night * redden * (uStarVisibility * ext * wash * (1.0 - moon.a));
   }
 
+  vec4 sun = egSunDisc(dir, pixAngle);
+  if (uWorldState.z > 0.0) {
+    // Inverted World: the eclipsed garden discs darken the sky behind them
+    float ecl = smoothstep(0.0, 0.32, uWorldState.z) * (1.0 - smoothstep(0.3, 0.72, uWorldState.z));
+    col *= (1.0 - moon.a * ecl * 0.85) * (1.0 - sun.a);
+  }
   col += moon.rgb;
-  col += egSunDisc(dir, pixAngle);
+  col += sun.rgb;
+
+  // the crimson blood moon (Inverted World): hides the sky behind it, except the haze
+  if (uBloodMoon.x > 0.001) {
+    vec4 bm = egBloodMoonDisc(dir, pixAngle);
+    col = col * (1.0 - bm.a * 0.85) + bm.rgb;
+  }
 
   // clouds in front of everything else: the high cirrus veil, then the cumulus layer
   vec3 ro = cameraPosition;
   vec4 cirrus = egCirrus(ro, dir, pixAngle);
   col = col * cirrus.a + cirrus.rgb;
   vec4 cumulus = egCumulus(ro, dir, egSkyIgn(gl_FragCoord.xy), pixAngle);
+  if (uWorldState.z > 0.0) {
+    // the upside-down garden, above the clouds (only where they leave a gap)
+    if (cumulus.a > 0.03) {
+      vec4 land = egInvertedLand(ro, dir, skyBase);
+      col = mix(col, land.rgb, land.a);
+    }
+    // lightning: a faint glow in the open sky round the flash (the clouds light up far more)
+    if (uInvLightning.w > 0.001) {
+      float muF = dot(dir, uInvLightning.xyz);
+      col += EG_FLASH_COLOR * (uInvLightning.w * 0.035 * exp((muF - 1.0) * 9.0) * (1.0 - 0.6 * uWorldFx.w));
+    }
+  }
   col = col * cumulus.a + cumulus.rgb;
+
+  // event: a vast dark mass suggested inside the distant clouds
+  float mass = egSkyMass(dir);
+  if (mass > 0.0) {
+    float inCloud = max(1.0 - cumulus.a, 1.0 - smoothstep(0.0, 0.12, dir.y));
+    col = mix(col, col * 0.3 + vec3(0.004, 0.002, 0.004), mass * inCloud * 0.6);
+  }
 
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }
@@ -102,11 +137,19 @@ export function createSkyMaterial(quality: QualityPreset): ShaderMaterial {
     uniforms: withSharedUniforms({
       uGalaxyPole: { value: GALAXY_POLE.clone() },
       uGalaxyCenter: { value: GALAXY_CENTER.clone() },
+      // the blood-moon face; Atmosphere binds the generated map (moonTexture.ts)
+      uMoonMap: { value: moonPlaceholder as Texture },
+      uMoonMapSize: { value: 1 },
     }),
     vertexShader,
-    fragmentShader: `${glslCommon({ terrain: false, wind: false, lighting: false })}\n${skySrc}\n${fragmentMain}`,
+    fragmentShader: `${glslCommon({ terrain: true, wind: false, lighting: false })}\n${skySrc}\n${fragmentMain}`,
     side: BackSide,
     depthWrite: false,
     depthTest: true,
   })
+}
+
+/** Blood-moon face resolution for a preset (generated once at mount). */
+export function moonMapSize(quality: QualityPreset): number {
+  return quality.level === 'low' || quality.level === 'medium' ? MOON_MAP_SIZE_LOW : MOON_MAP_SIZE_HIGH
 }

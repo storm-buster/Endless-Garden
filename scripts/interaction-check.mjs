@@ -82,7 +82,7 @@ if (!baseUrl) {
 }
 
 // ---------------------------------------------------------------- browser
-await acquireGpuSlot(root, 'interaction-check.mjs')
+await acquireGpuSlot(root, 'interaction-check.mjs', args.igpu ? ['igpu'] : ['dgpu'])
 const { chromium } = await import('playwright-core')
 const baseArgs = ['--autoplay-policy=no-user-gesture-required']
 let browser

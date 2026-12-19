@@ -2,6 +2,8 @@ import { Color, DataTexture, Matrix3, RepeatWrapping, Vector2, Vector3, Vector4,
 import type { EnvironmentState } from './environment'
 import { windState } from '../wind/windState'
 import { cameraState } from '../camera/cameraState'
+import { worldState } from '../world/worldState'
+import { worldUniforms } from '../world/worldUniforms'
 import { SOLAR_NOON } from '../time/celestial'
 import { DEG2RAD, lerp, saturate, smoothstep } from '../../utils/math'
 import { luminance, srgb } from '../../utils/color'
@@ -33,6 +35,9 @@ export const CLOUD_LAYER = {
   cirrusPeriodAlong: 30000,
   cirrusPeriodAcross: 7500,
 } as const
+
+/** Altitude where the cloud columns are densest (m) — EG_CLOUD_CORE in atmosphere.glsl. */
+const CLOUD_CORE = 1820
 
 /** Angular radii (radians). The sun and moon are drawn ~1.5–3× their true size. */
 export const SUN_RADIUS_HIGH = 0.0072
@@ -72,6 +77,10 @@ export const atmosphereUniforms = {
   uStarRotation: { value: new Matrix3() },
   uTwilight: { value: new Vector4() },
   uTwilightHeight: { value: 0.02 },
+  // Inverted World sky (all zero in the garden)
+  uSkyVortex: { value: new Vector4(0, 0, 1, 0) },
+  uSkyInv: { value: new Vector4() },
+  uSkyHorizonGlow: { value: new Vector4() },
 } satisfies Record<string, IUniform>
 
 /** True while the sky dome's generated cloud map is bound (clouds exist). */
@@ -222,9 +231,24 @@ function updateCloudDrift(dt: number): void {
   drift.dir.lerp(windState.direction, k)
   if (drift.dir.lengthSq() < 1e-6) drift.dir.set(1, 0)
   drift.dir.normalize()
-  const speed = 6 + windState.strength * 7
-  const dx = drift.dir.x * speed * dt
-  const dz = drift.dir.y * speed * dt
+  let speed = 6 + windState.strength * 7
+  let vx = drift.dir.x
+  let vz = drift.dir.y
+  // Inverted World: the sky holds its breath (hush), starts to curl while reality
+  // fractures and ends up flowing against the wind. Only the velocity turns; the
+  // offsets keep integrating it, so the clouds never jump.
+  const ws = worldState
+  if (ws.blend > 0 || ws.fracture > 0 || ws.hush > 0) {
+    invClock += dt
+    const ang = Math.PI * ws.blend + ws.fracture * 1.5 * Math.sin(invClock * 0.8)
+    const c = Math.cos(ang)
+    const s = Math.sin(ang)
+    vx = drift.dir.x * c - drift.dir.y * s
+    vz = drift.dir.x * s + drift.dir.y * c
+    speed *= (1 - 0.7 * ws.hush) * (1 + 0.45 * ws.blend + 0.6 * ws.fracture)
+  }
+  const dx = vx * speed * dt
+  const dz = vz * speed * dt
   // texture lookups use (xz + offset) / period, so the pattern moves *with* the wind
   drift.base.set(wrap(drift.base.x - dx, CLOUD_LAYER.basePeriod), wrap(drift.base.y - dz, CLOUD_LAYER.basePeriod))
   // the puffs travel slightly faster and sideways: clouds slowly billow and evolve
@@ -251,6 +275,81 @@ export function updateAtmosphereUniforms(env: EnvironmentState, dt: number): voi
   updateSunDisc(env)
   updateMoonDisc(env)
   updateTwilight(env)
+  updateInvertedSky(env)
   starRotation(env.hour, atmosphereUniforms.uStarRotation.value)
   atmosphereUniforms.uCloudOrigin.value.copy(cameraState.position)
+}
+
+// --- Inverted World sky ------------------------------------------------------------
+
+/** seconds of Inverted-World sky animation (runs only while the world is not the garden) */
+let invClock = 0
+const INV_SILVER = srgb('#c9cfdc')
+const INV_LINING = srgb('#d0142a')
+const INV_UNDERGLOW = srgb('#7a0f16')
+const INV_HORIZON = srgb('#b0121c')
+const _v = new Vector3()
+
+/** Fractions of the inverted-sky effects for a blend (pure; exported for tests). */
+export function invertedSkyAmounts(blend: number, reveal: number, visibility: number) {
+  return {
+    coverageFloor: 0.58 * smoothstep(0.1, 0.9, blend),
+    eye: 0.34 * blend * visibility,
+    towers: 0.45 * smoothstep(0.2, 1, blend),
+    stars: smoothstep(0.5, 1, blend),
+    lining: visibility * (0.3 + 0.7 * reveal),
+  }
+}
+
+/**
+ * Inverted World (by the global blend; every value is left at its garden default while
+ * blend = 0): clouds lit from behind by the blood moon (pale silver linings while it is
+ * eclipsed, crimson once it reveals), heavier and darker cloud decks winding into a slow
+ * vortex round the moon, a blood-red horizon glow, flickering stars.
+ */
+function updateInvertedSky(env: EnvironmentState): void {
+  const u = atmosphereUniforms
+  const b = worldState.blend
+  if (b <= 0) {
+    u.uSkyVortex.value.w = 0
+    u.uSkyInv.value.set(0, 0, 0, 0)
+    u.uSkyHorizonGlow.value.set(0, 0, 0, 0)
+    return
+  }
+  const bm = worldUniforms.uBloodMoonDir.value
+  const moon = worldUniforms.uBloodMoon.value
+  const vis = moon.x
+  const reveal = moon.z
+  const a = invertedSkyAmounts(b, reveal, vis)
+
+  // the blood moon becomes the clouds' light, behind them
+  _v.copy(u.uCloudLightDir.value).lerp(bm, b)
+  if (_v.lengthSq() < 1e-6) _v.copy(bm)
+  u.uCloudLightDir.value.copy(_v.normalize())
+  const p = u.uCloudParams.value
+  p.x = lerp(p.x, 0.92, b) // strong directional contrast: lit rims, dark bodies
+  p.y = lerp(p.y, 1.35, b) // denser, heavier decks
+  p.w = lerp(p.w, 0.2, b) // only a thin high veil
+  _c.copy(INV_SILVER).lerp(INV_LINING, 0.7 * saturate(reveal * 1.15)).multiplyScalar(0.09 * a.lining)
+  u.uCloudSilver.value.lerp(_c, b)
+  u.uCloudLitHDR.value.multiplyScalar(lerp(1, 0.75, b))
+  u.uCloudAmbient.value.multiplyScalar(lerp(1, 0.8, b))
+  // undersides glow a faint crimson (the burning horizon, the moon low under the deck)
+  const sunset = smoothstep(0.3, 0.0, Math.abs(env.sunDirection.y + 0.02))
+  _c.copy(INV_UNDERGLOW).multiplyScalar((0.05 + 0.1 * sunset) * (0.4 + 0.6 * vis * reveal))
+  const g = u.uCloudGlow.value
+  g.set(lerp(g.x, _c.r, b), lerp(g.y, _c.g, b), lerp(g.z, _c.b, b), lerp(g.w, 0.55, b))
+
+  // the vortex: centred where the ray toward the moon crosses the cloud core
+  const cam = cameraState.position
+  const dy = Math.max(bm.y, 0.06)
+  const t = (CLOUD_CORE - cam.y) / dy
+  const horiz = t * Math.sqrt(Math.max(0, 1 - bm.y * bm.y))
+  const twist = b * 1.7 * (1 + 0.15 * Math.sin(invClock * 0.031))
+  u.uSkyVortex.value.set(cam.x + bm.x * t, cam.z + bm.z * t, Math.min(16000, Math.max(2500, 0.6 * horiz)), twist)
+  u.uSkyInv.value.set(a.coverageFloor, a.eye, a.towers, a.stars)
+
+  // blood-red horizon: burning at sunset, a faint ember all night
+  const strength = b * (0.035 + 0.2 * sunset) * (0.5 + 0.5 * vis)
+  u.uSkyHorizonGlow.value.set(INV_HORIZON.r * strength, INV_HORIZON.g * strength, INV_HORIZON.b * strength, 0.25 + 0.6 * sunset)
 }

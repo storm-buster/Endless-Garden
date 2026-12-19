@@ -1,6 +1,19 @@
 import type { Color, Vector3, Vector4 } from 'three'
 import { terrainHeight } from '../terrain/heightField'
-import { FF, createSample, ffBrightness, ffCluster, ffPosition, type FireflyData } from './fireflyModel'
+import {
+  FF,
+  FF_RING_MAX,
+  createSample,
+  effectiveActivity,
+  ffBrightnessW,
+  ffCluster,
+  ffInvGather,
+  ffInvTraits,
+  ffPositionW,
+  ffWorld,
+  ffWorldAt,
+  type FireflyData,
+} from './fireflyModel'
 
 /**
  * Firefly light proxies without point lights.
@@ -45,6 +58,11 @@ export const NOISE_SLOPE = 3.2
 const DRIFT_MAX = 1.4
 /** max drift speed (m/s): breeze waves (≤ 1.6/s), gust fronts (≤ 0.9/s), own motion through the field */
 const DRIFT_SPEED = 2.5
+/** Inverted World: max d(tau)/dt of the stepped wander (smoothstep(0.62, 1) over the shortest step) */
+const INV_TAU_SPEED = (FF.invStep * 1.5) / (0.38 * FF.invStepMin)
+/** Inverted World: pale lights' upwind glide (half span m, max speed m/s) */
+const INV_UPWIND_REACH = FF.invUpwind * 0.5
+const INV_UPWIND_SPEED = FF.invUpwind * FF.invUpwindRate * 1.3
 
 export class FireflyLightPicker {
   readonly data: FireflyData
@@ -75,6 +93,13 @@ export class FireflyLightPicker {
   private readonly reach: Float64Array
   /** max horizontal speed (m/s) */
   private readonly vmax: Float64Array
+  /** the same bounds for the Inverted World motion (stepped wander, lockstep groups) */
+  private readonly reachInv: Float64Array
+  private readonly vmaxInv: Float64Array
+  /** world blend of the last exact evaluation (the cached position is only valid for the same blend) */
+  private readonly lastIb: Float32Array
+  private readonly candIb: Float64Array
+  private readonly topIb: Float64Array
   private readonly tileX: Int32Array
   private readonly tileZ: Int32Array
   private readonly cacheVis: Float32Array
@@ -140,6 +165,8 @@ export class FireflyLightPicker {
     this.homeV = new Float64Array(n)
     this.reach = new Float64Array(n)
     this.vmax = new Float64Array(n)
+    this.reachInv = new Float64Array(n)
+    this.vmaxInv = new Float64Array(n)
     for (let j = 0; j < n; j++) {
       const o = j * 4
       this.homeU[j] = sub.a[o] * sub.a[o + 2]
@@ -150,7 +177,13 @@ export class FireflyLightPicker {
       this.reach[j] = wander * 1.35 * NOISE_MAX * Math.SQRT2 + DRIFT_MAX
       // d/dt: radius × rate × (1 + pauseDepth) × (1 + 0.35 × 2.3) × slope, per axis
       this.vmax[j] = wander * rate * (1 + FF.pauseDepth) * (1 + 0.35 * 2.3) * NOISE_SLOPE * Math.SQRT2 + DRIFT_SPEED
+      // Inverted World: own stepped wander or the group's lockstep moves (radius invLockRadius, one octave)
+      this.reachInv[j] = Math.max(this.reach[j], Math.max(wander * 1.35, FF.invLockRadius) * NOISE_MAX * Math.SQRT2 + DRIFT_MAX)
+      this.vmaxInv[j] =
+        Math.max(wander * (1 + 0.35 * 2.3), FF.invLockRadius) * INV_TAU_SPEED * NOISE_SLOPE * Math.SQRT2 + DRIFT_SPEED
     }
+    this.lastIb = new Float32Array(n)
+    this.candIb = new Float64Array(n)
     this.tileX = new Int32Array(n).fill(0x7fffffff)
     this.tileZ = new Int32Array(n).fill(0x7fffffff)
     this.cacheVis = new Float32Array(n)
@@ -173,6 +206,7 @@ export class FireflyLightPicker {
     this.topX = new Float64Array(m)
     this.topY = new Float64Array(m)
     this.topZ = new Float64Array(m)
+    this.topIb = new Float64Array(m)
     this.selected = new Int32Array(Math.max(1, this.k)).fill(-1)
   }
 
@@ -193,7 +227,7 @@ export class FireflyLightPicker {
     return 1 - this.facingMix * (1 - f * f * (3 - 2 * f))
   }
 
-  private insert(score: number, i: number, b: number, x: number, y: number, z: number): void {
+  private insert(score: number, i: number, b: number, x: number, y: number, z: number, ib: number): void {
     let p = this.k
     if (score <= this.topScore[p]) return
     while (p > 0 && this.topScore[p - 1] < score) {
@@ -203,6 +237,7 @@ export class FireflyLightPicker {
       this.topX[p] = this.topX[p - 1]
       this.topY[p] = this.topY[p - 1]
       this.topZ[p] = this.topZ[p - 1]
+      this.topIb[p] = this.topIb[p - 1]
       p--
     }
     this.topScore[p] = score
@@ -211,18 +246,24 @@ export class FireflyLightPicker {
     this.topX[p] = x
     this.topY[p] = y
     this.topZ[p] = z
+    this.topIb[p] = ib
   }
 
   /** exact evaluation of candidate c (pass 2) */
-  private evaluate(c: number, time: number, activity: number, cam: Vector3, fx: number, fz: number): void {
+  private evaluate(c: number, time: number, realTime: number, activity: number, cam: Vector3, fx: number, fz: number): void {
     const s = this.s
     const j = this.cand[c]
     s.homeX = this.candHX[c]
     s.homeZ = this.candHZ[c]
+    s.camX = cam.x
+    s.camZ = cam.z
     s.flash = this.candFlash[c]
-    ffPosition(this.sub, j, time, activity, s, this.planeGround)
+    s.ib = this.candIb[c]
+    ffPositionW(this.sub, j, time, activity, s, this.planeGround)
     this.evaluated++
-    this.lastT[j] = time
+    this.lastT[j] = realTime
+    // the cached offset is only reusable while nothing outruns the speed bound (see pass 1)
+    this.lastIb[j] = s.gather > 0 || ffWorld.fracture > 0 ? -1 : s.ib
     this.lastOX[j] = s.x - s.homeX
     this.lastOZ[j] = s.z - s.homeZ
     const dx = s.x - cam.x
@@ -235,12 +276,16 @@ export class FireflyLightPicker {
     const score = b * this.proximity(d) * wf
     // reference mode: every exact score must respect the bound the pruned search would use
     if (this.exhaustive && score > this.candRef[c] * (1 + 1e-9) + 1e-12) this.boundViolations++
-    this.insert(score, j, b, s.x, s.y, s.z)
+    this.insert(score, j, b, s.x, s.y, s.z, s.ib)
   }
 
   /**
    * Fills `lights` (xyz = position, w = intensity; unused slots w = 0) and `color`.
-   * `palette` = [yellow-green, warm yellow, amber] (linear) — the shader's colours.
+   * `palette` = [yellow-green, warm yellow, amber] (linear) — the shader's colours;
+   * `invPalette` = [crimson, pale white, burgundy] (linear light colours of the Inverted World).
+   * `time` is the model clock (the freezable firefly clock); `realTime` the wall clock that
+   * bounds the motion since the last exact evaluation (defaults to `time`).
+   * The Inverted World state comes from `ffWorld` (fireflyModel.ts).
    */
   update(
     time: number,
@@ -250,6 +295,8 @@ export class FireflyLightPicker {
     lights: Vector4[],
     color: Color,
     palette: readonly Color[],
+    invPalette: readonly Color[] = palette,
+    realTime: number = time,
   ): number {
     const t0 = performance.now()
     const k = this.k
@@ -259,7 +306,7 @@ export class FireflyLightPicker {
     this.evaluated = 0
     this.boundViolations = 0
     this.selected.fill(-1)
-    if (k === 0 || activity <= 0.002) {
+    if (k === 0 || effectiveActivity(activity) <= 0.002) {
       for (let i = 0; i < lights.length; i++) lights[i].set(0, -1000, 0, 0)
       this.finish(t0)
       return 0
@@ -271,6 +318,11 @@ export class FireflyLightPicker {
     const R = this.radius
     const L = FF.nearTile
     const half = 0.5 * L
+    // Inverted World present at all / settled (one blend everywhere) / anything that moves
+    // the lights faster than their bounds (fracture: changing pause depth)
+    const inv = ffWorld.outer > 0 || ffWorld.inner > 0
+    const settled = ffWorld.outer === ffWorld.inner
+    const fracturing = ffWorld.fracture > 0
 
     // horizontal view direction (looking straight down: everything counts as in view)
     let fx = forward.x
@@ -318,11 +370,35 @@ export class FireflyLightPicker {
         rz -= L
         tz--
       }
-      const reach = this.reach[j]
-      const lim = R + reach
+      // Inverted World: the firefly's blend and how far its motion can take it
+      let reach = this.reach[j]
+      let vmax = this.vmax[j]
+      let ib = 0
+      let g = 0
+      if (inv) {
+        ib = settled ? ffWorld.outer : ffWorldAt(cx + rx, cz + rz)
+        if (ib > 0) {
+          ffInvTraits(sub.e[j * 4 + 3], s)
+          g = ffInvGather(sub.a[j * 4 + 2], s.hk0, s.hk1, s.pale)
+          reach = this.reachInv[j] + (s.pale > 0.5 ? INV_UPWIND_REACH : 0)
+          vmax = this.vmaxInv[j] + (s.pale > 0.5 ? INV_UPWIND_SPEED : 0)
+        }
+      }
+      // disc around the home (gatherers: between the home and the ring round the viewer;
+      // a gatherer only partly converted (ib < 1) is pulled by g × ib)
+      let px = rx
+      let pz = rz
+      let pr = reach
+      const ge = g * ib
+      if (ge > 0) {
+        px = rx * (1 - ge)
+        pz = rz * (1 - ge)
+        pr = (1 - ge) * reach + ge * FF_RING_MAX
+      }
+      const lim = R + pr
       const d2 = rx * rx + rz * rz
       // (reference mode keeps what the pruned search drops, with a zero bound: kept = false)
-      let kept = d2 <= lim * lim
+      let kept = px * px + pz * pz <= lim * lim
       if (!kept && !ex) continue
       this.inRange++
       // world-anchored cluster visibility, cached per wrap tile
@@ -335,18 +411,18 @@ export class FireflyLightPicker {
         this.lastT[j] = Number.NEGATIVE_INFINITY
       }
       const vis = this.cacheVis[j]
-      if (vis <= 0) continue
+      if (vis <= 0 && g <= 0) continue
 
       // the cheap geometric tests come before the brightness (all are pure filters)
-      // disc that certainly contains the firefly (horizontally)
-      let px = rx
-      let pz = rz
-      let pr = reach
-      const unc = Math.abs(time - this.lastT[j]) * this.vmax[j]
-      if (unc < reach) {
-        px = rx + this.lastOX[j]
-        pz = rz + this.lastOZ[j]
-        pr = unc
+      // disc that certainly contains the firefly (horizontally): around the last exact
+      // position when that is recent enough and still valid (same blend, no gather, no fracture)
+      if (g <= 0 && !fracturing && (ib === 0 || ib === 1) && this.lastIb[j] === ib) {
+        const unc = Math.abs(realTime - this.lastT[j]) * vmax
+        if (unc < reach) {
+          px = rx + this.lastOX[j]
+          pz = rz + this.lastOZ[j]
+          pr = unc
+        }
       }
       const dc = Math.sqrt(px * px + pz * pz)
       if (dc - pr > R) {
@@ -368,12 +444,16 @@ export class FireflyLightPicker {
       }
 
       const fade = 1 - smooth(FF.fadeStart, FF.fadeEnd, Math.sqrt(d2) / L)
+      if (fade <= 0) continue
       s.vis = vis * fade
-      if (s.vis <= 0) continue
+      if (s.vis <= 0 && g <= 0) continue
+      s.fade = fade
       s.homeX = cx + rx
       s.homeZ = cz + rz
+      s.camX = cx
+      s.camZ = cz
       s.core = this.cacheCore[j]
-      const b = ffBrightness(sub, j, time, activity, s)
+      const b = ffBrightnessW(sub, j, time, activity, s)
       if (b <= 0) continue
       this.cand[nCand] = j
       const bound = kept ? b * this.proximity(Math.max(0, dc - pr)) * facingBound : 0
@@ -383,6 +463,7 @@ export class FireflyLightPicker {
       this.candFlash[nCand] = s.flash
       this.candHX[nCand] = s.homeX
       this.candHZ[nCand] = s.homeZ
+      this.candIb[nCand] = s.ib
       nCand++
     }
     this.candidates = nCand
@@ -404,12 +485,12 @@ export class FireflyLightPicker {
     }
     for (let f = 0; f < nFirst; f++) {
       const c = this.first[f]
-      this.evaluate(c, time, activity, cam, fx, fz)
+      this.evaluate(c, time, realTime, activity, cam, fx, fz)
       this.candBound[c] = -1
     }
     // 2b: every remaining contender (the bar only rises, so skipping is exact)
     for (let c = 0; c < nCand; c++) {
-      if (this.candBound[c] > this.topScore[k]) this.evaluate(c, time, activity, cam, fx, fz)
+      if (this.candBound[c] > this.topScore[k]) this.evaluate(c, time, realTime, activity, cam, fx, fz)
     }
 
     // ---- output, with the continuity scaling
@@ -433,16 +514,34 @@ export class FireflyLightPicker {
       if (w > 0) this.active++
       // colour of this firefly (same palette logic as the shader)
       const key = sub.d[j * 4]
+      let r: number
+      let gg: number
+      let bb: number
       if (key < FF.amberKey) {
         const mix = Math.pow(key / FF.amberKey, 1.3)
-        wr += (palette[0].r + (palette[1].r - palette[0].r) * mix) * w
-        wg += (palette[0].g + (palette[1].g - palette[0].g) * mix) * w
-        wb += (palette[0].b + (palette[1].b - palette[0].b) * mix) * w
+        r = palette[0].r + (palette[1].r - palette[0].r) * mix
+        gg = palette[0].g + (palette[1].g - palette[0].g) * mix
+        bb = palette[0].b + (palette[1].b - palette[0].b) * mix
       } else {
-        wr += palette[2].r * w
-        wg += palette[2].g * w
-        wb += palette[2].b * w
+        r = palette[2].r
+        gg = palette[2].g
+        bb = palette[2].b
       }
+      const ib = this.topIb[slot]
+      if (ib > 0) {
+        // Inverted World: crimson (→ burgundy) or the pale lights' cold white
+        ffInvTraits(sub.e[j * 4 + 3], s)
+        const q = key * key
+        const ir = s.pale > 0.5 ? invPalette[1].r : invPalette[0].r + (invPalette[2].r - invPalette[0].r) * q
+        const ig = s.pale > 0.5 ? invPalette[1].g : invPalette[0].g + (invPalette[2].g - invPalette[0].g) * q
+        const ibb = s.pale > 0.5 ? invPalette[1].b : invPalette[0].b + (invPalette[2].b - invPalette[0].b) * q
+        r += (ir - r) * ib
+        gg += (ig - gg) * ib
+        bb += (ibb - bb) * ib
+      }
+      wr += r * w
+      wg += gg * w
+      wb += bb * w
       wsum += w
     }
     if (wsum > 1e-6) color.setRGB(wr / wsum, wg / wsum, wb / wsum)

@@ -37,6 +37,9 @@ export interface InvertedFrame {
   cues: WorldAudioCues
   /** user master volume is applied by the engine; this is the score's own trim 0..1 */
   reducedEffects: boolean
+  /** optional: unit xz vector the wind blows toward (pans the cold wind); a slow wander when absent */
+  windDirX?: number
+  windDirZ?: number
 }
 
 export interface InvertedScoreStatus {
@@ -45,6 +48,20 @@ export interface InvertedScoreStatus {
   level: number
   voices: number
   layers: Record<string, number>
+  /** optional diagnostics (Inverted Score workstream) */
+  active?: boolean
+  /** build jobs still pending / total */
+  pending?: number
+  jobs?: number
+  /** longest single build job (ms, main thread) */
+  maxJobMs?: number
+  busyChannels?: number
+  /** staging master target (silence duck) */
+  target?: number
+  /** duration (ms) of every finished build job, in order */
+  jobMs?: number[]
+  /** the last scheduled events ("<audio time> <kind>") */
+  events?: string[]
 }
 
 export interface InvertedScore {
