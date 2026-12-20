@@ -71,6 +71,7 @@ export function SettingsPopover({ id, onClose, anchorRef }: { id: string; onClos
       daySpeed: st.daySpeed,
       volume: st.volume,
       mouseSensitivity: st.mouseSensitivity,
+      cameraDistance: st.cameraDistance,
       headBob: st.headBob,
       invertY: st.invertY,
       petals: st.petals,
@@ -81,6 +82,7 @@ export function SettingsPopover({ id, onClose, anchorRef }: { id: string; onClos
       setDaySpeed: st.setDaySpeed,
       setVolume: st.setVolume,
       setMouseSensitivity: st.setMouseSensitivity,
+      setCameraDistance: st.setCameraDistance,
       setHeadBob: st.setHeadBob,
       setInvertY: st.setInvertY,
       setPetals: st.setPetals,
@@ -153,6 +155,15 @@ export function SettingsPopover({ id, onClose, anchorRef }: { id: string; onClos
         value={Math.min(3, Math.max(0.25, s.mouseSensitivity))}
         display={`${s.mouseSensitivity.toFixed(2)}×`}
         onChange={s.setMouseSensitivity}
+      />
+      <RangeRow
+        label="Camera distance"
+        min={1.2}
+        max={8}
+        step={0.1}
+        value={Math.min(8, Math.max(1.2, s.cameraDistance))}
+        display={`${s.cameraDistance.toFixed(1)} m`}
+        onChange={s.setCameraDistance}
       />
 
       <div className="eg-pop__switches">

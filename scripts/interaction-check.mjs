@@ -191,7 +191,9 @@ async function walk(page, keys, ms) {
 }
 
 const query = (extra) => {
-  const q = new URLSearchParams({ ui: '1', quality: QUALITY, only: ONLY, time: '13', freeze: '1' })
+  // view=first: these checks measure the original first-person explorer (the third-person
+  // controller has its own unit tests: tests/unit/interaction-player.test.ts)
+  const q = new URLSearchParams({ ui: '1', quality: QUALITY, only: ONLY, time: '13', freeze: '1', view: 'first' })
   return `${q.toString()}${extra ? `&${extra}` : ''}`
 }
 
@@ -364,23 +366,23 @@ try {
       return { ok, detail: `idle after ${fmt(idleAfter, 1)} s, opacity ${fmt(faded)} -> ${fmt(shown)}` }
     })
 
-    await check('H toggles uiVisible (and the bar hides)', async () => {
-      await page.keyboard.press('h')
+    await check('U toggles uiVisible (and the bar hides)', async () => {
+      await page.keyboard.press('u')
       const s1 = await getState(page)
       await sleep(800)
       const op = await page.evaluate(() => Number(getComputedStyle(document.querySelector('.eg-bar-wrap')).opacity))
-      await page.keyboard.press('h')
+      await page.keyboard.press('u')
       const s2 = await getState(page)
       return { ok: s1.uiVisible === false && op < 0.05 && s2.uiVisible === true, detail: `uiVisible ${s1.uiVisible} -> ${s2.uiVisible}, hidden opacity ${fmt(op)}` }
     })
 
-    await check('C toggles cinematic and the camera moves on its own', async () => {
-      await page.keyboard.press('c')
+    await check('K toggles cinematic and the camera moves on its own', async () => {
+      await page.keyboard.press('k')
       const s1 = await getState(page)
       const a = await cam(page)
       await sleep(2500)
       const b = await cam(page)
-      await page.keyboard.press('c')
+      await page.keyboard.press('k')
       const s2 = await getState(page)
       const moved = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
       const turned = Math.abs(a.yaw - b.yaw) + Math.abs(a.pitch - b.pitch)

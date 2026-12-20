@@ -126,6 +126,15 @@ export function attachPointerControls(canvas: HTMLElement): () => void {
 
   const onContextMenu = (e: Event) => e.preventDefault()
 
+  // mouse wheel: third-person zoom (notches; pixel / line / page deltas normalised)
+  const onWheel = (e: WheelEvent) => {
+    if (!gardenStore.getState().hasEntered || e.ctrlKey) return
+    const unit = e.deltaMode === 1 ? 3 : e.deltaMode === 2 ? 1 : 100
+    inputState.zoom += Math.max(-4, Math.min(4, e.deltaY / unit))
+    e.preventDefault()
+  }
+
+  canvas.addEventListener('wheel', onWheel, { passive: false })
   canvas.addEventListener('pointerdown', onPointerDown)
   // move events are listened on window so pointer-locked movement and captured
   // touches are never lost at the canvas edges
@@ -141,6 +150,7 @@ export function attachPointerControls(canvas: HTMLElement): () => void {
     window.removeEventListener('pointerup', endPointer)
     window.removeEventListener('pointercancel', endPointer)
     canvas.removeEventListener('contextmenu', onContextMenu)
+    canvas.removeEventListener('wheel', onWheel)
     document.removeEventListener('pointerlockchange', onLockChange)
     resetStick(inputState)
     setPointerLockTarget(null)

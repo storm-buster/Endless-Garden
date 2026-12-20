@@ -7,9 +7,10 @@ import { toggleFullscreen } from './fullscreen'
  * Global keyboard handling (movement + shortcuts). Attached once on `window`
  * (reference counted, so both the CameraRig and the Interface can request it).
  *
- *   W A S D / arrows  move        Shift  run          Space  jump / rise
- *   C  cinematic mode             F  fullscreen        H  hide / show the interface
- *   I  toggle the Inverted World
+ *   W A S D / arrows  move        Shift  run / sprint  Space  jump
+ *   C  switch character           V  perspective       H  draw / sheathe the sword
+ *   K  cinematic camera           U  hide / show the interface
+ *   I  toggle the Inverted World  F  fullscreen
  *   Esc  closes the settings popover (the browser releases pointer lock itself)
  */
 let refs = 0
@@ -55,6 +56,15 @@ function onKeyDown(e: KeyboardEvent): void {
       break
     case 'world':
       store.toggleWorld()
+      break
+    case 'character':
+      store.toggleCharacter()
+      break
+    case 'view':
+      store.toggleView()
+      break
+    case 'sword':
+      store.toggleSword()
       break
     case 'escape':
       if (store.settingsOpen) store.setSettingsOpen(false)

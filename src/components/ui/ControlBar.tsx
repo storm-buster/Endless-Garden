@@ -10,22 +10,28 @@ import {
   ExitFullscreenIcon,
   FullscreenIcon,
   InvertedWorldIcon,
+  MaidenIcon,
   PauseIcon,
   PlayIcon,
   SettingsIcon,
   SoundOffIcon,
   SoundOnIcon,
+  ViewFirstIcon,
+  ViewThirdIcon,
+  WandererIcon,
 } from './Icons'
 
 /** The translucent bar: play/pause · HH:MM · 24 h slider · cinematic · sound · fullscreen · settings. */
 export function ControlBar() {
-  const { isPlaying, cameraMode, world, audioEnabled, settingsOpen } = useGardenStore(
+  const { isPlaying, cameraMode, world, audioEnabled, settingsOpen, character, viewMode } = useGardenStore(
     useShallow((s) => ({
       isPlaying: s.isPlaying,
       cameraMode: s.cameraMode,
       world: s.world,
       audioEnabled: s.audioEnabled,
       settingsOpen: s.settingsOpen,
+      character: s.character,
+      viewMode: s.viewMode,
     })),
   )
   const [fullscreen, setFullscreen] = useState(isFullscreen)
@@ -43,6 +49,9 @@ export function ControlBar() {
   }
 
   const cinematic = cameraMode === 'cinematic'
+  const maiden = character === 'female'
+  const travellerName = maiden ? 'Celestial Maiden' : 'Celestial Wanderer'
+  const firstPerson = viewMode === 'first'
 
   return (
     <div className="eg-bar" role="group" aria-label="Garden controls">
@@ -61,10 +70,30 @@ export function ControlBar() {
       <div className="eg-bar__actions">
         <button
           type="button"
+          className="eg-btn eg-btn--traveller"
+          data-traveller={character}
+          aria-label="Switch character"
+          title={`${travellerName}: switch character (C)`}
+          onClick={() => gardenStore.getState().toggleCharacter()}
+        >
+          {maiden ? <MaidenIcon /> : <WandererIcon />}
+        </button>
+        <button
+          type="button"
+          className="eg-btn"
+          aria-label="First-person view"
+          aria-pressed={firstPerson}
+          title={firstPerson ? 'Third-person view (V)' : 'First-person view (V)'}
+          onClick={() => gardenStore.getState().toggleView()}
+        >
+          {firstPerson ? <ViewThirdIcon /> : <ViewFirstIcon />}
+        </button>
+        <button
+          type="button"
           className="eg-btn"
           aria-label="Cinematic camera"
           aria-pressed={cinematic}
-          title="Cinematic camera (C)"
+          title="Cinematic camera (K)"
           onClick={() => gardenStore.getState().toggleCameraMode()}
         >
           <CinematicIcon />

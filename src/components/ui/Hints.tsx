@@ -64,22 +64,32 @@ export function Hints({ entered }: { entered: boolean }) {
                 <Key>D</Key> walk
               </span>
               <span>
-                <Key>Shift</Key> run
+                <Key>Shift</Key> run · sprint
               </span>
               <span>
-                <Key>Space</Key> rise
+                <Key>Space</Key> jump
               </span>
-              <span>mouse · look</span>
+              <span>mouse · orbit</span>
+              <span>wheel · zoom</span>
             </p>
             <p className="eg-hints__line eg-hints__line--soft">
               <span>
-                <Key>C</Key> cinematic
+                <Key>C</Key> character
               </span>
               <span>
-                <Key>H</Key> hide interface
+                <Key>V</Key> view
+              </span>
+              <span>
+                <Key>H</Key> sword
+              </span>
+              <span>
+                <Key>K</Key> cinematic
               </span>
               <span>
                 <Key>I</Key> inverted world
+              </span>
+              <span>
+                <Key>U</Key> hide interface
               </span>
               <span>
                 <Key>F</Key> fullscreen

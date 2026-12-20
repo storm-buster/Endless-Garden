@@ -150,3 +150,44 @@ export function MarkerGlyph({ kind }: { kind: 'moon' | 'sunrise' | 'noon' | 'gol
       )
   }
 }
+
+/** Celestial Wanderer: a four-pointed star inside a thin ring (sun emblem). */
+export function WandererIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="12" r="8.6" strokeWidth={1.1} opacity={0.7} />
+      <path d="M12 5.2c.5 3.6 1.7 5.6 5.4 6.8-3.7 1.2-4.9 3.2-5.4 6.8-.5-3.6-1.7-5.6-5.4-6.8 3.7-1.2 4.9-3.2 5.4-6.8Z" fill="currentColor" stroke="none" />
+    </Svg>
+  )
+}
+
+/** Celestial Maiden: a crescent moon cradling a small star. */
+export function MaidenIcon() {
+  return (
+    <Svg>
+      <path d="M15.6 4.6a7.8 7.8 0 1 0 3.8 12.2 6.4 6.4 0 0 1-3.8-12.2Z" fill="currentColor" stroke="none" opacity={0.92} />
+      <path d="M17.2 7.2l.5 1.3 1.3.5-1.3.5-.5 1.3-.5-1.3-1.3-.5 1.3-.5.5-1.3Z" fill="currentColor" stroke="none" />
+    </Svg>
+  )
+}
+
+/** Third-person view: a small figure inside an orbit. */
+export function ViewThirdIcon() {
+  return (
+    <Svg>
+      <circle cx="12" cy="7.4" r="2" />
+      <path d="M12 9.8v5.4M9.4 18.6l2.6-3.4 2.6 3.4M9.2 12h5.6" />
+      <path d="M4.2 13.6c-.6 2.6 3.2 4.6 7.8 4.6s8.4-2 7.8-4.6" strokeWidth={1.1} opacity={0.65} />
+    </Svg>
+  )
+}
+
+/** First-person view: an eye. */
+export function ViewFirstIcon() {
+  return (
+    <Svg>
+      <path d="M2.8 12s3.4-6 9.2-6 9.2 6 9.2 6-3.4 6-9.2 6-9.2-6-9.2-6Z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </Svg>
+  )
+}

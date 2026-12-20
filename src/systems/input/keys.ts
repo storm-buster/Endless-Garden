@@ -2,10 +2,10 @@
  * Pure keyboard mapping and focus rules (unit-tested, no DOM access).
  *
  * Movement uses physical key codes (WASD stays under the left hand on AZERTY/QWERTZ);
- * letter shortcuts use the printed key so "C", "F", "H", "I" match the keycap.
+ * letter shortcuts use the printed key so "C", "V", "H", "K", "U", "F", "I" match the keycap.
  */
 export type MoveAction = 'forward' | 'back' | 'left' | 'right' | 'run' | 'jump'
-export type ShortcutAction = 'cinematic' | 'fullscreen' | 'toggleUi' | 'world' | 'escape'
+export type ShortcutAction = 'cinematic' | 'fullscreen' | 'toggleUi' | 'world' | 'character' | 'view' | 'sword' | 'escape'
 
 const MOVE_CODES: Record<string, MoveAction> = {
   KeyW: 'forward',
@@ -28,10 +28,14 @@ export function moveActionFor(code: string): MoveAction | undefined {
 export function shortcutFor(key: string, code: string): ShortcutAction | undefined {
   const k = key.length === 1 ? key.toLowerCase() : key
   if (k === 'Escape') return 'escape'
-  if (k === 'c' || (k === 'Unidentified' && code === 'KeyC')) return 'cinematic'
-  if (k === 'f' || (k === 'Unidentified' && code === 'KeyF')) return 'fullscreen'
-  if (k === 'h' || (k === 'Unidentified' && code === 'KeyH')) return 'toggleUi'
-  if (k === 'i' || (k === 'Unidentified' && code === 'KeyI')) return 'world'
+  const is = (letter: string, keyCode: string) => k === letter || (k === 'Unidentified' && code === keyCode)
+  if (is('c', 'KeyC')) return 'character'
+  if (is('v', 'KeyV')) return 'view'
+  if (is('h', 'KeyH')) return 'sword'
+  if (is('k', 'KeyK')) return 'cinematic'
+  if (is('u', 'KeyU')) return 'toggleUi'
+  if (is('f', 'KeyF')) return 'fullscreen'
+  if (is('i', 'KeyI')) return 'world'
   return undefined
 }
 

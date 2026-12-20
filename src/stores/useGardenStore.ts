@@ -41,6 +41,8 @@ export interface GardenSettings {
   character: CharacterId
   /** Camera perspective: third-person (default) or the original first-person explorer. */
   viewMode: ViewMode
+  /** Third-person camera distance (m, mouse wheel / settings). */
+  cameraDistance: number
 }
 
 export interface GardenState extends GardenSettings {
@@ -50,7 +52,7 @@ export interface GardenState extends GardenSettings {
   world: WorldId
   isPlaying: boolean
   cameraMode: CameraMode
-  /** User toggled the interface with H. */
+  /** User toggled the interface with U. */
   uiVisible: boolean
   settingsOpen: boolean
   /** Audio requested by the user (audio graph starts only after a user gesture). */
@@ -89,6 +91,7 @@ export interface GardenState extends GardenSettings {
   toggleCharacter: () => void
   setViewMode: (mode: ViewMode) => void
   toggleView: () => void
+  setCameraDistance: (metres: number) => void
   setSwordDrawn: (drawn: boolean) => void
   toggleSword: () => void
   enter: () => void
@@ -103,6 +106,8 @@ const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 export const DEFAULT_START_HOUR = 17.4
 /** 24 in-game hours in 20 real minutes. */
 export const DEFAULT_DAY_SPEED = 24 / (20 * 60)
+/** Third-person camera distance (m). */
+export const DEFAULT_CAMERA_DISTANCE = 3.4
 
 export const useGardenStore = create<GardenState>()(
   persist(
@@ -119,6 +124,7 @@ export const useGardenStore = create<GardenState>()(
       reducedEffects: false,
       character: startup.char ?? 'male',
       viewMode: startup.view ?? 'third',
+      cameraDistance: DEFAULT_CAMERA_DISTANCE,
 
       // session state
       swordDrawn: startup.sword !== 'sheathed',
@@ -159,6 +165,7 @@ export const useGardenStore = create<GardenState>()(
       toggleCharacter: () => set({ character: get().character === 'male' ? 'female' : 'male' }),
       setViewMode: (mode) => set({ viewMode: mode }),
       toggleView: () => set({ viewMode: get().viewMode === 'third' ? 'first' : 'third' }),
+      setCameraDistance: (metres) => set({ cameraDistance: clamp(Number.isFinite(metres) ? metres : DEFAULT_CAMERA_DISTANCE, 1.2, 8) }),
       setSwordDrawn: (drawn) => set({ swordDrawn: drawn }),
       toggleSword: () => set({ swordDrawn: !get().swordDrawn }),
       enter: () => set({ hasEntered: true }),
@@ -182,6 +189,7 @@ export const useGardenStore = create<GardenState>()(
         reducedEffects: s.reducedEffects,
         character: s.character,
         viewMode: s.viewMode,
+        cameraDistance: s.cameraDistance,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<GardenSettings>
@@ -197,6 +205,8 @@ export const useGardenStore = create<GardenState>()(
         if (startup.capture && !startup.char) merged.character = 'male'
         if (startup.capture && !startup.view) merged.viewMode = 'third'
         if (startup.capture) merged.showStats = startup.debug
+        if (!Number.isFinite(merged.cameraDistance) || startup.capture) merged.cameraDistance = current.cameraDistance
+        merged.cameraDistance = clamp(merged.cameraDistance, 1.2, 8)
         return merged
       },
     },

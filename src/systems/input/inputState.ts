@@ -29,6 +29,8 @@ export interface InputState {
   /** accumulated look rotation (radians) since the last frame */
   lookYaw: number
   lookPitch: number
+  /** accumulated wheel notches since the last frame (+ = zoom out) */
+  zoom: number
   /** performance.now() of the last look input */
   lastLookAt: number
   /** performance.now() of the last movement input */
@@ -53,6 +55,7 @@ export const inputState: InputState = {
   stickKnobY: 0,
   lookYaw: 0,
   lookPitch: 0,
+  zoom: 0,
   lastLookAt: 0,
   lastMoveAt: 0,
 }
