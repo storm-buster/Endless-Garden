@@ -13,6 +13,8 @@ export interface VertexSpec {
   p: V3
   m?: V4
   c?: V3
+  /** hair only: fallen flow (xyz) + layer / strand kind (w); attribute `aH` */
+  h?: V4
 }
 
 export interface Range {
@@ -24,6 +26,7 @@ export class Geo {
   pos: number[] = []
   m: number[] = []
   c: number[] = []
+  h: number[] = []
   si: number[] = []
   sw: number[] = []
   idx: number[] = []
@@ -39,6 +42,8 @@ export class Geo {
     this.m.push(m[0], m[1], m[2], m[3])
     const c = v.c ?? v.p
     this.c.push(c[0], c[1], c[2])
+    const h = v.h ?? [0, 0, 0, 0]
+    this.h.push(h[0], h[1], h[2], h[3])
     this.si.push(0, 0, 0, 0)
     this.sw.push(1, 0, 0, 0)
     return i
@@ -146,6 +151,7 @@ export class Geo {
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3))
     g.setAttribute('aM', new BufferAttribute(new Float32Array(this.m), 4))
     g.setAttribute('aCenter', new BufferAttribute(new Float32Array(this.c), 3))
+    g.setAttribute('aH', new BufferAttribute(new Float32Array(this.h), 4))
     g.setAttribute('skinIndex', new BufferAttribute(new Uint16Array(this.si), 4))
     g.setAttribute('skinWeight', new BufferAttribute(new Float32Array(this.sw), 4))
     g.setIndex(this.idx)

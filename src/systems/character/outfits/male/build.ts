@@ -3,6 +3,7 @@ import { limbAt, torsoAt, torsoPoint, type LimbName } from '../../bodyProfile'
 import { ARM_DIR_R, PALM_NORMAL_R, boneSegment, type BoneName } from '../../rig'
 import type { PartContext } from '../../types'
 import { Geo, chainWeights, hash, lerp, limbFrame, smooth, type V3, type V4 } from './geo'
+import { buildMaleHair } from './hair'
 
 /**
  * Procedural garment / hair / accessory geometry of the male Celestial Wanderer (and
@@ -19,6 +20,10 @@ export interface MaleGeos {
   cape: Geo
   hair: Geo
   crystal: Geo
+  /** white high stand-up collar (teal inner trim, gold border) */
+  collar: Geo
+  /** teal gems (brooch, earring drop, coat flowers) */
+  gem: Geo
   chains: string[]
 }
 
@@ -33,7 +38,7 @@ export function buildMaleGeos(ctx: PartContext): MaleGeos {
   const lo = q === 'low'
   const out: MaleGeos = {
     coat: new Geo(), inner: new Geo(), trousers: new Geo(), leather: new Geo(), metal: new Geo(),
-    armor: new Geo(), cape: new Geo(), hair: new Geo(), crystal: new Geo(), chains: [],
+    armor: new Geo(), cape: new Geo(), hair: new Geo(), crystal: new Geo(), collar: new Geo(), gem: new Geo(), chains: [],
   }
   const tp = (y: number, a: number, off: number): V3 => {
     torsoPoint(profile, y, a, off, tmpP)
@@ -145,18 +150,28 @@ export function buildMaleGeos(ctx: PartContext): MaleGeos {
         g.setWeights(vi, list)
       }
     }
-    // standing collar (celestial): around the neck, open at the front
-    const ccols = hi ? 30 : 20
-    const crange = g.grid(5, ccols, (i, j) => {
-      const u = j / ccols
-      const y = lerp(1.47, 1.585, i / 5)
-      const a = PI / 2 + 0.72 + u * (TAU - 1.44)
-      const r = limbAt(profile, 'neck', 0.3)
-      const rr = 0.026 + (i / 5) * 0.014
-      const p: V3 = [Math.cos(a) * (r.rx + rr), y, 0.006 - Math.sin(a) * (r.rz + rr)]
-      return { p, m: [u, (i / 5) * 0.06 + 0.94, 0.4, 0.12] as V4 }
-    }, { out: outFromAxis(0, 0.006) })
-    g.skinAuto(rig, crange, { bones: ['upperChest', 'neck', 'head'] })
+    // high stand-up collar (own material): around the neck, narrow V opening at the front,
+    // higher at the back / sides, slight outward flare; m = (u, v up, height, dist from the front edge)
+    {
+      const cg = out.collar
+      const ccols = hi ? 44 : lo ? 22 : 32
+      const crows = hi ? 8 : 5
+      const gap = 0.17
+      const nk = limbAt(profile, 'neck', 0.3)
+      const crange = cg.grid(crows, ccols, (i, j) => {
+        const u = j / ccols
+        const a = PI / 2 + gap + u * (TAU - 2 * gap)
+        const front = Math.max(0, Math.sin(a))
+        const v = i / crows
+        const topY = lerp(1.602, 1.556, Math.pow(front, 1.6))
+        const y = lerp(1.468, topY, v)
+        const rr = 0.013 + v * 0.01 + front * 0.004
+        const circ = (TAU - 2 * gap) * (nk.rx + rr)
+        const p: V3 = [Math.cos(a) * (nk.rx + rr), y, 0.006 - Math.sin(a) * (nk.rz + rr)]
+        return { p, m: [u, v, topY - 1.468, Math.min(u, 1 - u) * circ] as V4 }
+      }, { out: outFromAxis(0, 0.006) })
+      cg.skinAuto(rig, crange, { bones: ['upperChest', 'neck'] })
+    }
     // sleeves (coat): upper + lower arm, bell cuff
     for (const side of [1, -1]) {
       const rows2 = hi ? 22 : 14
@@ -352,26 +367,60 @@ export function buildMaleGeos(ctx: PartContext): MaleGeos {
         g.skinAuto(rig, rng, { bones: ['upperChest', sideName('shoulderR', side), sideName('upperArmR', side)] })
       }
     }
-    // earrings: small ring + star drop (rigid to the head)
-    const hc = profile.head.center
-    for (const side of [1, -1]) {
-      const ex = side * (profile.head.radii[0] + 0.004)
-      const ey = hc[1] - 0.05
-      const ez = hc[2] + 0.012
-      const ring = g.grid(6, 6, (i, j) => {
-        const a = (i / 6) * TAU
-        const b = (j / 6) * TAU
-        const R = 0.0055
-        const r = 0.0012
-        return { p: [ex + Math.cos(b) * r * 0.6, ey + Math.sin(a) * (R + Math.cos(b) * r), ez + Math.cos(a) * (R + Math.cos(b) * r)] as V3, m: [0, 0, 0, 0] as V4 }
-      }, { closed: true })
-      g.skinRigid(bi('head'), ring)
-      const drop = g.grid(2, 8, (i, j) => {
-        const a = (j / 8) * TAU
-        const r = (j % 2 === 0 ? 0.008 : 0.003) * (i === 1 ? 1 : 0.05)
-        return { p: [ex + (i - 1) * 0.0025, ey - 0.014 + Math.sin(a) * r, ez + Math.cos(a) * r] as V3, m: [0, 0, 0, 0] as V4 }
-      }, { closed: true })
-      g.skinRigid(bi('head'), drop)
+    // KAIEN earring (LEFT ear, -X): gold four-petal stud on the lobe (rigid to the head) +
+    // link + hanging turquoise drop on a 2-bone accessory chain (tiny secondary swing).
+    // Lobe: bodyProfile head ellipsoid side at eye level - 0.035 m (head.ts ear lobe ~ y 1.635).
+    {
+      const hc = profile.head.center
+      const eyeY = rig.rest.eyeL.y
+      const lobe = new Vector3(-(profile.head.radii[0] + 0.0045), eyeY - 0.035, hc[2] + 0.007)
+      const outX = new Vector3(-1, 0, 0)
+      const st = flower(g, lobe, outX, new Vector3(0, 1, 0), 0.0058, 0.0016, [0, 0, 0, 2], 24)
+      g.skinRigid(bi('head'), st)
+      const stB = flower(g, lobe.clone().addScaledVector(outX, -0.0004), outX.clone().negate(), new Vector3(0, 1, 0), 0.0045, 0.0008, [0, 0, 0, 2], 16)
+      g.skinRigid(bi('head'), stB)
+      const gm = out.gem
+      const stud = gemShape(gm, lobe.clone().addScaledVector(outX, 0.0016), outX, 0.0016, 0.0012, 0)
+      gm.skinRigid(bi('head'), stud)
+      const p0 = lobe.clone().add(new Vector3(-0.0012, -0.0052, 0))
+      const p1 = p0.clone().add(new Vector3(0, -0.0065, 0))
+      const p2 = p1.clone().add(new Vector3(0, -0.02, 0))
+      const espec = rig.addChain('earringL', 'head', [p0, p1, p2], { kind: 'accessory', stiffness: 0.05, damping: 0.2, gravity: 1, wind: 0.12, drag: 0.3, radius: 0.004, collide: false })
+      out.chains.push('earringL (accessory, head, 2 bones, stiff 0.05, damping 0.2, no collide)')
+      const eb = espec.bones.map((b) => rig.index(b))
+      const link = addTubePath(g, [lobe.clone().add(new Vector3(-0.0012, -0.003, 0)), p0, p1], () => 0.0009, 4, [0, 0, 0, 2])
+      for (let i = link.start; i < link.end; i++) g.setWeights(i, [[eb[0], 1]])
+      const capC = p1.clone().add(new Vector3(0, -0.0006, 0))
+      const cap = g.grid(1, 6, (i, j) => {
+        const a = (j / 6) * TAU
+        const r = i === 0 ? 0.0012 : 0.0028
+        return { p: [capC.x + Math.cos(a) * r, capC.y - i * 0.0026, capC.z + Math.sin(a) * r] as V3, m: [0, 0, 0, 2] as V4 }
+      }, { closed: true, out: () => [0, 1, 0] })
+      for (let i = cap.start; i < cap.end; i++) g.setWeights(i, [[eb[1], 1]])
+      const drop = gemShape(gm, p1.clone().add(new Vector3(0, -0.0085, 0)), new Vector3(0, 1, 0), 0.0034, 0.0058, 0.0125, 6)
+      for (let i = drop.start; i < drop.end; i++) gm.setWeights(i, [[eb[1], 1]])
+    }
+    // collar brooch: golden four-petal flower with a teal gem at the collar front
+    {
+      const bc = new Vector3(0, 1.488, 0.006 - (limbAt(profile, 'neck', 0.3).rz + 0.03))
+      const fwd = new Vector3(0, 0.25, -1).normalize()
+      const br = flower(g, bc, fwd, new Vector3(0, 1, 0), 0.016, 0.0035, [0, 0, 0, 0])
+      g.skinAuto(rig, br, { bones: ['upperChest', 'neck'] })
+      const gm = out.gem
+      const gr = gemShape(gm, bc.clone().addScaledVector(fwd, 0.0028), fwd, 0.0042, 0.0032, 0)
+      gm.skinAuto(rig, gr, { bones: ['upperChest', 'neck'] })
+      // matching small floral gems on the coat front (chest, near the front edges)
+      for (const s of [1, -1]) {
+        const y = 1.355
+        const a = s > 0 ? (5 * PI) / 2 - gapAt(y, false) - 0.14 : PI / 2 + gapAt(y, true) + 0.14
+        const cp = coatPoint(y, a, 0.003)
+        const c0 = new Vector3(cp[0], cp[1], cp[2])
+        const n = new Vector3(Math.cos(a), 0.05, -Math.sin(a)).normalize()
+        const fl = flower(g, c0, n, new Vector3(0, 1, 0), 0.0095, 0.0022, [0, 0, 0, 0], 24)
+        g.skinAuto(rig, fl, { bones: ['chest', 'upperChest'] })
+        const ge = gemShape(gm, c0.clone().addScaledVector(n, 0.0018), n, 0.0026, 0.002, 0)
+        gm.skinAuto(rig, ge, { bones: ['chest', 'upperChest'] })
+      }
     }
     // necklace: V loop dipping to the pendant
     const npts: Vector3[] = []
@@ -588,179 +637,47 @@ export function buildMaleGeos(ctx: PartContext): MaleGeos {
   }
 
   // ------------------------------------------------------------------ hair
-  buildHair(ctx, out)
+  buildMaleHair(ctx, out.hair, out.chains)
   return out
 }
 
-function buildHair(ctx: PartContext, out: MaleGeos): void {
-  const { rig, profile } = ctx
-  const hi = ctx.quality === 'high' || ctx.quality === 'ultra'
-  const lo = ctx.quality === 'low'
-  const g = out.hair
-  const C = profile.head.center
-  const R = profile.head.radii
-  const head = rig.index('head')
-  const scalp = (th: number, ph: number, off: number): Vector3 =>
-    new Vector3(C[0] + Math.sin(ph) * Math.cos(th) * (R[0] + off), C[1] + Math.cos(ph) * (R[1] + off), C[2] - Math.sin(ph) * Math.sin(th) * (R[2] + off))
-  // cap
-  {
-    const cols = hi ? 40 : 24
-    const rows = hi ? 14 : 8
-    const phMax = (th: number) => 1.62 - 0.66 * Math.sin(th) + 0.12 * Math.cos(2 * th)
-    const rng = g.grid(rows, cols, (i, j) => {
-      const th = (j / cols) * TAU
-      const ph = Math.max(0.02, (i / rows) * phMax(th))
-      const p = scalp(th, ph, 0.007 - 0.003 * (i / rows))
-      return { p: [p.x, p.y, p.z], m: [j / cols, -1, 0.14 * (i / rows), 1] }
-    }, { closed: true, out: (p) => [p[0] - C[0], p[1] - C[1], p[2] - C[2]] })
-    g.skinRigid(head, rng)
-  }
-  const tmp = { x: 0, y: 0, z: 0 }
-  // guide paths
-  interface Guide { th0: number; ph0: number; th1: number; ph1: number; vis: number; full: number; fwd: number; group?: string; gi?: number }
-  const guides: Guide[] = []
-  const nBack = hi ? 7 : lo ? 4 : 5
-  for (let k = 0; k < nBack; k++) {
-    const f = k / (nBack - 1) - 0.5
-    guides.push({ th0: (3 * PI) / 2 + f * 0.9, ph0: 0.3, th1: (3 * PI) / 2 + f * 2.0, ph1: 1.9, vis: 0.12 - Math.abs(f) * 0.03, full: 0.5 - Math.abs(f) * 0.1, fwd: 0, group: 'hairBack', gi: k })
-  }
-  for (const s of [1, -1]) {
-    const side = s > 0 ? 0 : PI
-    guides.push({ th0: side + s * 0.25 - s * 0.0, ph0: 0.45, th1: side - s * 0.42, ph1: 1.72, vis: 0.09, full: 0.42, fwd: 0 })
-    guides.push({ th0: PI / 2 - s * 0.25, ph0: 0.35, th1: PI / 2 - s * 1.1, ph1: 1.38, vis: 0.075, full: 0.36, fwd: 0.6 })
-    if (!lo) guides.push({ th0: PI / 2 - s * 0.55, ph0: 0.45, th1: side + s * 0.3, ph1: 1.55, vis: 0.08, full: 0.4, fwd: 0.6 })
-    if (hi) guides.push({ th0: PI / 2 - s * 0.05, ph0: 0.3, th1: PI / 2 - s * 0.85, ph1: 1.1, vis: 0.1, full: 0.34, fwd: 0.4 })
-  }
-  const perGuide = hi ? 3 : 2
-  let lockId = 0
-  const rings = hi ? 20 : 14
-  const sides = 5
-  guides.forEach((gd, gIndex) => {
-    // scalp path
-    const path: Vector3[] = []
-    const NS = 8
-    for (let k = 0; k <= NS; k++) {
-      const t = k / NS
-      path.push(scalp(lerp(gd.th0, gd.th1, t), lerp(gd.ph0, gd.ph1, t), 0.012))
-    }
-    let scalpLen = 0
-    for (let k = 1; k < path.length; k++) scalpLen += path[k].distanceTo(path[k - 1])
-    // free fall part
-    const step = 0.02
-    const nFree = Math.ceil(gd.full / step)
-    const dir = new Vector3().subVectors(path[NS], path[NS - 1]).normalize()
-    const p = path[NS].clone()
-    const down = new Vector3(0, -1, 0)
-    for (let k = 0; k < nFree; k++) {
-      const outward = new Vector3(p.x - C[0], 0, p.z - C[2]).normalize().multiplyScalar(0.25)
-      const fwd = new Vector3(0, 0, -0.35 * gd.fwd)
-      const target = down.clone().add(outward).add(fwd).normalize()
-      dir.lerp(target, 0.22).normalize()
-      p.addScaledVector(dir, step)
-      // push out of the body (neck / shoulders / back incl. coat and cape)
-      if (p.y < 1.56) {
-        const r = torsoAt(profile, p.y)
-        const a = Math.atan2(-(p.z - r.cz), p.x)
-        const backness = Math.max(0, -Math.sin(a))
-        const clear = lerp(0.03 + 0.05 * backness, 0.025, smooth(1.42, 1.5, p.y))
-        torsoPoint(profile, p.y, a, clear, tmp)
-        const need = Math.hypot(tmp.x, tmp.z - r.cz)
-        const have = Math.hypot(p.x, p.z - r.cz)
-        if (have < need) {
-          p.x = tmp.x
-          p.z = tmp.z
-        }
-      }
-      path.push(p.clone())
-    }
-    const freeLen = nFree * step
-    const total = scalpLen + freeLen
-    const visFrac = (scalpLen + gd.vis) / total
-    // chain along the free part
-    const NB = gd.full > 0.4 ? 5 : 4
-    const cpts: Vector3[] = []
-    for (let k = 0; k <= NB; k++) {
-      const idx = Math.min(path.length - 1, NS + Math.round((k / NB) * nFree))
-      cpts.push(path[idx].clone())
-    }
-    const name = `hair${gIndex}`
-    const spec = rig.addChain(name, 'head', cpts, {
-      kind: 'hair', stiffness: 0.08, damping: 0.12, gravity: 1, wind: 0.6, drag: 0.5, radius: 0.016, collide: true,
-      group: gd.group, groupIndex: gd.gi, supernatural: 1,
-    })
-    out.chains.push(`${name} (hair, head, ${NB} bones, stiff 0.08, wind 0.6${gd.group ? `, group ${gd.group}#${gd.gi}` : ''})`)
-    const bones = spec.bones.map((b) => rig.index(b))
-    // arc-length table
-    const arc: number[] = [0]
-    for (let k = 1; k < path.length; k++) arc.push(arc[k - 1] + path[k].distanceTo(path[k - 1]))
-    const sample = (s: number, o: Vector3, t: Vector3) => {
-      const d = s * total
-      let k = 1
-      while (k < arc.length - 1 && arc[k] < d) k++
-      const f = (d - arc[k - 1]) / Math.max(1e-6, arc[k] - arc[k - 1])
-      o.copy(path[k - 1]).lerp(path[k], Math.min(1, Math.max(0, f)))
-      t.subVectors(path[k], path[k - 1]).normalize()
-    }
-    for (let l = 0; l < perGuide; l++) {
-      const lat = (l - (perGuide - 1) / 2) * 0.022 + (hash(lockId * 3.1) - 0.5) * 0.008
-      const layer = 0.002 + (l % 2) * 0.007 + hash(lockId * 1.7) * 0.004
-      const lenK = 0.86 + hash(lockId * 5.3) * 0.18
-      const w0 = 0.026 + hash(lockId * 2.2) * 0.01
-      const id = hash(lockId * 9.7)
-      const start = g.count
-      const c = new Vector3()
-      const t = new Vector3()
-      for (let i = 0; i <= rings; i++) {
-        const s = (i / rings) * lenK
-        sample(s, c, t)
-        const nrm = new Vector3(c.x - C[0], (c.y - C[1]) * 0.4, c.z - C[2])
-        nrm.addScaledVector(t, -nrm.dot(t)).normalize()
-        const bin = new Vector3().crossVectors(t, nrm).normalize()
-        const centre = c.clone().addScaledVector(bin, lat).addScaledVector(nrm, layer)
-        const taper = 1 - smooth(0.7, 1, s / lenK) * 0.85
-        const w = w0 * (0.7 + 0.3 * Math.sin(PI * Math.min(1, (s / lenK) * 2.5))) * taper
-        const th = w * 0.3
-        // gentle wave so locks separate
-        const wave = Math.sin(s * 22 + id * 6) * 0.004 * smooth(0.2, 0.5, s)
-        centre.addScaledVector(bin, wave)
-        for (let j = 0; j < sides; j++) {
-          const a = (j / sides) * TAU
-          const v = centre.clone().addScaledVector(bin, Math.cos(a) * w).addScaledVector(nrm, Math.sin(a) * th)
-          g.vert({ p: [v.x, v.y, v.z], m: [j / sides, id, s, visFrac * lenK > s ? visFrac / lenK : visFrac / lenK], c: [centre.x, centre.y, centre.z] })
-        }
-        // skin weights
-        const dAbs = s * total
-        for (let j = 0; j < sides; j++) {
-          const vi = start + i * sides + j
-          if (dAbs <= scalpLen) g.setWeights(vi, [[head, 1]])
-          else {
-            const fs = (dAbs - scalpLen) / freeLen
-            const k = smooth(0, 0.12, fs)
-            const list: Array<[number, number]> = [[head, 1 - k]]
-            chainWeights(bones, fs, k, list)
-            g.setWeights(vi, list)
-          }
-        }
-      }
-      // fix aM.z to be normalised to THIS lock's full length (t / lenK) and the visible fraction
-      for (let i = 0; i <= rings; i++) {
-        for (let j = 0; j < sides; j++) {
-          const vi = start + i * sides + j
-          g.m[vi * 4 + 2] = i / rings
-          g.m[vi * 4 + 3] = Math.min(1, visFrac / lenK)
-        }
-      }
-      for (let i = 0; i < rings; i++) {
-        for (let j = 0; j < sides; j++) {
-          const a = start + i * sides + j
-          const b = start + (i + 1) * sides + j
-          const cc = start + i * sides + ((j + 1) % sides)
-          const d = start + (i + 1) * sides + ((j + 1) % sides)
-          g.tri(a, b, cc)
-          g.tri(b, d, cc)
-        }
-      }
-      lockId++
-    }
-  })
+/**
+ * Four-petal (pointed quatrefoil) domed gold flower facing `nrm`; petals along `up` / side.
+ * Rigid weights are set by the caller.
+ */
+function flower(g: Geo, c: Vector3, nrm: Vector3, up: Vector3, R: number, depth: number, m: V4, cols = 32): { start: number; end: number } {
+  const side = new Vector3().crossVectors(up, nrm).normalize()
+  const u2 = new Vector3().crossVectors(nrm, side).normalize()
+  const rows = 5
+  return g.grid(rows, cols, (i, j) => {
+    const th = (j / cols) * TAU
+    const ax = 1 - Math.abs(Math.sin(2 * th))
+    const rr = R * (0.26 + 0.74 * Math.pow(ax, 0.9))
+    const s = i / rows
+    const rad = rr * s
+    const dome = depth * (1 - s * s) + depth * 0.6 * (1 - s) * s * Math.pow(ax, 4)
+    const p = c.clone().addScaledVector(side, Math.cos(th) * rad).addScaledVector(u2, Math.sin(th) * rad).addScaledVector(nrm, dome)
+    return { p: [p.x, p.y, p.z] as V3, m }
+  }, { closed: true, out: () => [nrm.x, nrm.y, nrm.z] })
 }
+
+/** small faceted gem: dome (bipyramid when `bottom` > 0) around `axis` */
+function gemShape(g: Geo, c: Vector3, axis: Vector3, r: number, top: number, bottom: number, sidesN = 8): { start: number; end: number } {
+  const fr = limbFrame(axis.clone().normalize())
+  const rows = bottom > 0 ? 3 : 2
+  return g.grid(rows, sidesN, (i, j) => {
+    const a = (j / sidesN) * TAU + 0.2
+    let rad = 0
+    let h = 0
+    if (bottom > 0) {
+      rad = i === 0 || i === 3 ? 0.00005 : i === 1 ? r * 0.75 : r
+      h = i === 0 ? top : i === 1 ? top * 0.45 : i === 2 ? 0 : -bottom
+    } else {
+      rad = i === 0 ? r : i === 1 ? r * 0.62 : 0.00005
+      h = i === 0 ? 0 : i === 1 ? top * 0.75 : top
+    }
+    const p = c.clone().addScaledVector(axis, h).addScaledVector(fr.side, Math.cos(a) * rad).addScaledVector(fr.front, Math.sin(a) * rad)
+    return { p: [p.x, p.y, p.z] as V3, m: [0, 0, 0, 0] as V4 }
+  }, { closed: true, out: (p) => [p[0] - c.x, p[1] - c.y, p[2] - c.z] })
+}
+
