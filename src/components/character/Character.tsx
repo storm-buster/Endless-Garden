@@ -1,6 +1,8 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import type { Mesh, PerspectiveCamera } from 'three'
+import { CapsuleGeometry, SkinnedMesh, type Mesh, type PerspectiveCamera } from 'three'
+import { autoSkin, computeSpread } from '../../systems/character/rig'
+import { createCharacterMaterial } from '../../systems/character/characterMaterial'
 import { FRAME_PRIORITY } from '../../config/frame'
 import { startup } from '../../config/startup'
 import type { QualityLevel } from '../../config/quality'
@@ -48,6 +50,7 @@ function buildCharacter(gender: Gender, quality: QualityLevel): CharacterBundle 
   const instance = createInstanceUniforms(gender === 'male' ? 0.37 : 0.81)
   const ctx: PartContext = { gender, rig, profile: bodyProfile(gender), quality, instance }
   const parts: CharacterPart[] = [buildBody(ctx), gender === 'male' ? buildMaleOutfit(ctx) : buildFemaleOutfit(ctx), buildSword(ctx)]
+  if (new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search).has('chartest')) parts.push(contractTestPart(ctx))
   for (const p of parts) for (const o of p.objects) rig.root.add(o)
   rig.finalize(collectSkinned([rig.root]))
   rig.root.traverse((o) => {
@@ -60,6 +63,22 @@ function buildCharacter(gender: Gender, quality: QualityLevel): CharacterBundle 
   const animator = createAnimator(rig)
   const secondary = createSecondaryMotion(rig)
   return { gender, rig, instance, parts, animator, secondary, shown: false }
+}
+
+/** debug (?chartest=1): a skinned capsule torso exercising the material factory, skinning, spread and dissolve */
+function contractTestPart(ctx: PartContext): CharacterPart {
+  const g = new CapsuleGeometry(0.16, 0.5, 6, 16)
+  g.translate(0, 1.2, 0)
+  autoSkin(g, ctx.rig)
+  computeSpread(g, ctx.rig)
+  const set = createCharacterMaterial(ctx, {
+    name: 'char-contract-test',
+    params: { color: 0xeeeeff, roughness: 0.5 },
+    fragmentColor: 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05), chSpreadMask(vChSpread, vChLocal)); totalEmissiveRadiance += vec3(1.0, 0.1, 0.05) * chSpreadEdge(vChSpread, vChLocal);',
+  })
+  const m = new SkinnedMesh(g, set.material)
+  m.customDepthMaterial = set.depthMaterial
+  return { name: 'contract-test', objects: [m], dispose: () => (g.dispose(), set.dispose()) }
 }
 
 function disposeCharacter(c: CharacterBundle): void {
@@ -78,6 +97,12 @@ export default function Character() {
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera) as PerspectiveCamera
   const chars = useMemo(() => ({ male: buildCharacter('male', quality), female: buildCharacter('female', quality) }), [quality])
+  // first frames: draw the hidden character too (out of sight, far below) so its colour AND
+  // shadow-pass programs are compiled during loading, not at the first switch
+  const warm = useRef(0)
+  useEffect(() => {
+    warm.current = 4
+  }, [chars])
 
   useEffect(() => {
     const list = [chars.male, chars.female]
@@ -117,6 +142,11 @@ export default function Character() {
       c.rig.root.visible = show
       if (!show) {
         c.shown = false
+        if (warm.current > 0) {
+          c.rig.root.visible = true
+          c.rig.root.position.set(characterState.position.x, characterState.position.y - 500, characterState.position.z)
+          c.rig.root.updateMatrixWorld(true)
+        }
         continue
       }
       const root = c.rig.root
@@ -130,6 +160,7 @@ export default function Character() {
       c.shown = true
     }
 
+    if (warm.current > 0) warm.current--
     const cc = startup.charCam
     if (cc) {
       // debug / QA: orbit camera around the character (yaw 0 = in front, looking at it)
