@@ -85,7 +85,9 @@ export const sprintWeight = (speed: number): number => smoothstep(5.0, 6.8, spee
  */
 export function strideLength(speed: number, scale = 1, heavy = 0): number {
   const rw = runWeight(speed)
-  const walk = clamp(0.32 + 0.7 * speed, 0.32, 1.75)
+  // P4: ~9 % longer walking stride (1.9 m/s -> 1.80 m per cycle, ~126 steps/min) so the walk
+  // reads as a walk; cadence = speed / stride keeps the stance foot locked to the ground
+  const walk = clamp(0.36 + 0.76 * speed, 0.36, 1.9)
   const run = 1.15 + 0.47 * speed
   return lerp(walk, run, rw) * scale * (1 + 0.08 * heavy)
 }

@@ -38,8 +38,11 @@ export function handSocketMatrix(rig: CharacterRig, out: Matrix4): Matrix4 {
 /** Back socket in upperChest-local space (bind rotation = identity). */
 export function backSocketMatrix(rig: CharacterRig, out: Matrix4): Matrix4 {
   const female = rig.gender === 'female'
-  const g = new Vector3(rig.rest.upperArmR.x * 0.86, rig.rest.neck.y + (female ? 0.115 : 0.12), female ? 0.152 : 0.166)
-  const Y = new Vector3(-0.47, -0.88, female ? 0.075 : 0.055).normalize()
+  // P4 (female): the cape hangs from y 1.34 and flares back 0.2 m per metre of drop; the old blade
+  // direction only left the back at 0.085 m/m, so the lower scabbard ran under the cape and the
+  // hair. Matching (slightly exceeding) the cape slope keeps the scabbard on top of cape + hair.
+  const g = new Vector3(rig.rest.upperArmR.x * 0.86, rig.rest.neck.y + (female ? 0.115 : 0.12), female ? 0.165 : 0.166)
+  const Y = new Vector3(-0.47, -0.88, female ? 0.19 : 0.055).normalize()
   const zr = new Vector3(0, 0, 1)
   const Z = zr.addScaledVector(Y, -zr.dot(Y)).normalize()
   const X = new Vector3().crossVectors(Y, Z)

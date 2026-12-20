@@ -72,6 +72,9 @@ export function createAnimator(rig: CharacterRig): Animator {
   const elbowAxL = new Vector3().crossVectors(armDirL, new Vector3(0, 0, -1)).normalize()
   const curlAxR = new Vector3(0, 0, -1)
   const curlAxL = new Vector3(0, 0, 1)
+  // P4: right palm normal (toward the thigh at bind) = thumb x arm; rotating the hand about it by
+  // a positive angle is ulnar deviation (fingers toward the little-finger side, blade tip down)
+  const palmNR = new Vector3().crossVectors(new Vector3(0, 0, -1), armDirR).normalize()
   const thumbAxR = armDirR.clone().negate()
   const thumbAxL = armDirL.clone()
 
@@ -96,6 +99,10 @@ export function createAnimator(rig: CharacterRig): Animator {
   const swayS = new Spring(0)
   let phase = 0
   let prevSpeed = 0
+  // P4: last root position, the gait phase advances by the distance actually travelled
+  let prevRootX = 0
+  let prevRootZ = 0
+  let prevRootValid = false
   let lastTime = -1
   let jumpT = 10
   let landT = 10
@@ -197,6 +204,7 @@ export function createAnimator(rig: CharacterRig): Animator {
     action = ''
     actionW.snap(0)
     evCursor = characterEvents.seq
+    prevRootValid = false
   }
 
   /** world-space direction -> model yaw (+ = left) / pitch (+ = up) */
@@ -376,11 +384,22 @@ export function createAnimator(rig: CharacterRig): Animator {
     const comp = clamp(landComp.x, -0.03, 0.3)
 
     // ---- phase ------------------------------------------------------------------------
-    const scale = legLen / 0.845
+    const scale = (legLen / 0.845) * (female ? 0.93 : 1)
     const stride = strideLength(Math.max(sp, 0.05), scale, heavy)
     const cadence = sp / stride
+    // P4: distance-matched phase. The controller integrates up to 0.25 s per frame while dt is
+    // clamped to 0.1 here, so on a slow frame a speed-driven phase lagged the root and the stance
+    // foot slid forward (measured 5-27 cm per step under load). Driving the phase by the root's
+    // real displacement keeps the stance foot locked; debug poses (static root) keep cadence * dt.
+    const movedX = rootPos.x - prevRootX
+    const movedZ = rootPos.z - prevRootZ
+    const moved = prevRootValid ? Math.sqrt(movedX * movedX + movedZ * movedZ) : 0
+    prevRootX = rootPos.x
+    prevRootZ = rootPos.z
+    prevRootValid = true
+    const advance = pose || moved > 2.5 ? cadence * dt : Math.max(moved / stride, cadence * dt * 0.25)
     if (frozenPhase >= 0) phase = frozenPhase
-    else if (aw < 0.5) phase = fract(phase + cadence * dt * (mw > 0.02 ? 1 : 0))
+    else if (aw < 0.5) phase = fract(phase + advance * (mw > 0.02 ? 1 : 0))
     const duty = dutyFactor(sp)
     const travel = duty * stride * mw
     const peak = lerp(0.46, 0.3, rw)
@@ -529,7 +548,9 @@ export function createAnimator(rig: CharacterRig): Animator {
     }
     let reach = 0
     if (swordAction) {
-      if (pose?.phase === undefined) swordActT += dt
+      // only a pinned draw/sheathe pose freezes the action (P4: a phased gait pose such as
+      // walk:0.25 used to freeze a running draw with the hand at the hilt)
+      if (!(forcedSword && pose?.phase !== undefined)) swordActT += dt
       const u = clamp(swordActT / SW_DUR, 0, 1)
       reach = smoothstep(0.0, 0.42, u) * (1 - smoothstep(0.55, 1, u))
       if (u >= 0.48 && !swordSocketDone) {
@@ -836,6 +857,10 @@ export function createAnimator(rig: CharacterRig): Animator {
         // tilt the grip axis (thumb side) so the blade points down-forward alongside the leg
         q1.setFromAxisAngle(X, -hold * lerp(0.75, 0.95, rw))
         hand.quaternion.premultiply(q1)
+        // P4: ulnar wrist deviation (~26 deg idle, less when running): the blade hung almost
+        // horizontally forward (Phase 3 sword report: the socket needs ~30 deg for the idle hang)
+        q2.setFromAxisAngle(palmNR, hold * (0.45 - 0.33 * mw) * lerp(1, 0.7, rw) * (female ? 0.9 : 1))
+        hand.quaternion.multiply(q2)
       }
     }
     // fingers
