@@ -40,6 +40,25 @@ const INVERTED_RISE = 0.55
 const INVERTED_VISIBILITY = 0.7
 const _span: WorldSpan = { lo: 0, hi: 0 }
 
+/**
+ * The playable character scatters nearby petals while it runs (uChScatter, written by
+ * CharacterInteraction; 0 otherwise = unchanged): pushed out of its way and lifted,
+ * spinning a little, back on their own path once it has passed.
+ */
+const PETAL_SCATTER = /* glsl */ `
+if (uChScatter.w > 0.0) {
+  vec3 egSc = egCharAvoid(transformed, uChScatter, 1.9, 1.1);
+  vec3 egScD = egSc - transformed;
+  float egScK = length(egScD);
+  if (egScK > 1e-4) {
+    float egScA = egScK * 6.0 + uTime * 9.0 + aPetalD.w * 40.0;
+    egSc.y += sin(egScA) * egScK * 0.18;
+    egSc.xz += vec2(cos(egScA * 0.7), sin(egScA * 0.9)) * egScK * 0.12;
+  }
+  transformed = egSc;
+}
+`
+
 const COLORS = [
   { c: srgb('#f6c9d4'), w: 0.34 }, // soft pink
   { c: srgb('#fbf5ec'), w: 0.3 }, // white
@@ -138,7 +157,7 @@ function buildPetals(count: number) {
     uniforms,
     vertexPars: PETAL_VERTEX_PARS,
     vertexNormal: PETAL_VERTEX_NORMAL,
-    vertexObject: PETAL_VERTEX_OBJECT,
+    vertexObject: PETAL_VERTEX_OBJECT + PETAL_SCATTER,
     fragmentPars: PETAL_FRAGMENT_PARS,
     fragmentColor: PETAL_FRAGMENT_COLOR,
   })

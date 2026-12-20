@@ -54,6 +54,8 @@ void main() {
     vFfSep = 0.0;
     return;
   }
+  // keep away from the playable character (twin: systems/character/interaction/avoid.ts)
+  pos = egCharAvoid(pos, uChAvoid, 2.4, 1.3);
   vec4 mv = viewMatrix * vec4(pos, 1.0);
   float dist = max(-mv.z, 0.05);
   float pxPerM = uFfPixelScale / dist;

@@ -124,14 +124,89 @@ vec2 egWindVector(vec2 xz, float phase) {
   return w;
 }
 
+// ---- playable character (src/systems/character/interaction/interactionUniforms.ts) ----
+// uChPush[i]   xy world x/z, z radius (m), w strength (0 = unused); 0 body, 1-2 feet, 3.. trail
+// uChPushBound xy centre, z radius of all sources; w > 0 enables the push (0: no cost, no change)
+// uChRipple    running ripple: xy origin, z ring radius (m), w amplitude
+// uChAvoid     presence (fireflies): xyz body centre, w strength
+// uChScatter   running disturbance (petals): xyz body centre, w strength
+uniform vec4 uChPush[8];
+uniform vec4 uChPushBound;
+uniform vec4 uChRipple;
+uniform vec4 uChAvoid;
+uniform vec4 uChScatter;
+
+// Push on a plant rooted at xz: xy = outward lean vector (away from body / feet / trail),
+// z = press-down 0..1 (under a foot or a fresh footprint).
+vec3 egCharPush(vec2 xz) {
+  vec3 r = vec3(0.0);
+  if (distance(xz, uChPushBound.xy) > uChPushBound.z) return r;
+  for (int i = 0; i < 8; i++) {
+    vec4 s = uChPush[i];
+    if (s.w <= 0.0) continue;
+    vec2 d = xz - s.xy;
+    float l = length(d);
+    if (l >= s.z) continue;
+    float k = s.w * (1.0 - smoothstep(0.0, s.z, l));
+    r.xy += d * (k / max(l, 1e-3));
+    if (i > 0) r.z = max(r.z, s.w * (1.0 - smoothstep(s.z * 0.2, s.z * 0.8, l)));
+  }
+  if (uChRipple.w > 0.0) {
+    vec2 d = xz - uChRipple.xy;
+    float l = length(d);
+    float u = (l - uChRipple.z) / 0.55;
+    r.xy += d * (uChRipple.w * exp(-u * u) / max(l, 1e-3));
+  }
+  return r;
+}
+
+// Leans a plant vertex away from the character (rigid lean about the root in the plane of
+// the push, more toward the tip). Inverted World: corrupted plants recoil harder and
+// shiver. Returns the factor that calms the wind response of a pressed plant.
+float egCharLean(inout vec3 worldPos, vec3 root, float t, float flex) {
+  vec3 cp = egCharPush(root.xz);
+  float amt = length(cp.xy);
+  if (amt < 1e-3 && cp.z < 1e-3) return 1.0;
+  vec2 dir = amt > 1e-3 ? cp.xy / amt : vec2(0.0, 1.0);
+  float inv = uWorldState.z;
+  float lean = min(amt * (0.95 + 0.45 * inv) + cp.z * 0.75, 1.38);
+  if (inv > 0.0) lean += inv * min(amt * 2.0, 1.0) * 0.14 * sin(uTime * 27.0 + root.x * 37.0 + root.z * 23.0);
+  lean *= mix(0.7, 1.0, flex) * (0.55 + 0.45 * t);
+  vec3 rel = worldPos - root;
+  float u = dot(rel.xz, dir);
+  vec2 w = rel.xz - dir * u;
+  float c = cos(lean);
+  float s = sin(lean);
+  float u2 = u * c + rel.y * s;
+  worldPos = root + vec3(w.x + dir.x * u2, rel.y * c - u * s, w.y + dir.y * u2);
+  return 1.0 - 0.75 * clamp(cp.z + amt * 0.5, 0.0, 1.0);
+}
+
+// Presence displacement (fireflies, petals): pushes p out of a sphere of `radius` around
+// uChAvoid / uChScatter (`src` = the uniform), drifting up a little.
+vec3 egCharAvoid(vec3 p, vec4 src, float radius, float amount) {
+  if (src.w <= 0.0) return p;
+  vec3 d = p - src.xyz;
+  d.y *= 0.6;
+  float l = length(d);
+  if (l >= radius) return p;
+  float k = 1.0 - l / radius;
+  k = k * k * (3.0 - 2.0 * k) * src.w;
+  vec3 dir = l > 1e-3 ? d / l : vec3(1.0, 0.0, 0.0);
+  dir.y = dir.y * 0.5 + 0.3;
+  return p + dir * (k * amount);
+}
+
 // Bend a plant vertex (world space) around its root.
 //   h01    normalised height along the plant (0 root .. 1 tip)
 //   height plant height in metres
 //   flex   stem flexibility (0 rigid .. 1 very flexible)
 //   wind   egWindVector() sampled at the root
+// The playable character's push (egCharLean) only runs while uChPushBound.w > 0.
 vec3 egBend(vec3 worldPos, vec3 root, float h01, float height, float flex, vec2 wind) {
   float t = clamp(h01, 0.0, 1.0);
   float bend = t * t * flex;
+  if (uChPushBound.w > 0.0) wind *= egCharLean(worldPos, root, t, flex);
   vec2 off = wind * bend * height * 0.45;
   worldPos.xz += off;
   // keep stem length roughly constant: a leaning vertex sinks a little

@@ -24,6 +24,8 @@ import { FireflyLightPicker } from '../../systems/effects/fireflyLights'
 import { fireflyFragmentShader, fireflyVertexShader } from '../../shaders/particles/fireflyShaders'
 import { worldUniforms } from '../../systems/world/worldUniforms'
 import { worldState } from '../../systems/world/worldState'
+import { interactionUniforms } from '../../systems/character/interaction/interactionUniforms'
+import { avoidLights } from '../../systems/character/interaction/avoid'
 import { srgb } from '../../utils/color'
 import { compileForComposer } from '../../utils/warmup'
 
@@ -462,6 +464,8 @@ export default function Fireflies() {
       INV_LIGHT_PALETTE,
       now,
     )
+    // the lights follow the fireflies that keep away from the playable character
+    avoidLights(sharedUniforms.uFireflyLights.value, interactionUniforms.uChAvoid.value)
     if (ab.hidden && AB_HIDE_LIGHTS) for (const l of sharedUniforms.uFireflyLights.value) l.w = 0
 
     if (markers) {

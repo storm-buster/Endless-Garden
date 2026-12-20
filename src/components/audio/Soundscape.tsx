@@ -8,6 +8,7 @@ import { cameraState } from '../../systems/camera/cameraState'
 import { getAudioContext, onAudioContextCreated, unlockAudio } from '../../systems/audio/context'
 import { SoundscapeEngine, type AudioStatus, type EngineFrame } from '../../systems/audio/engine'
 import type { AudioTap } from '../../systems/audio/garden/tap'
+import { characterAudio } from '../../systems/audio/character'
 import { worldState } from '../../systems/world/worldState'
 import { timeState } from '../../systems/time/timeState'
 
@@ -84,6 +85,7 @@ function ensureEngine(): SoundscapeEngine | null {
     return null // a broken Web Audio implementation must never take the page down
   }
   engine.setVolume(gardenStore.getState().volume)
+  characterAudio.attach(engine) // character sounds ride the master stage (never the music buses)
   ensureTap(engine)
   return engine
 }
@@ -199,6 +201,7 @@ export default function Soundscape() {
   // full teardown only when the whole app unmounts
   useEffect(
     () => () => {
+      characterAudio.detach()
       engine?.dispose()
       engine = null
     },
