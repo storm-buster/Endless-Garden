@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { characterUniforms } from '../../src/systems/character/characterUniforms'
 import {
   CORRUPT_DURATION,
+  FALLEN_CRACKS,
   FALLEN_PENDANT,
   SPREAD_ALL,
   createCorruptionValues,
@@ -45,7 +46,8 @@ describe('corruption timeline', () => {
 
   it('settled fallen state: all 1, spread 2.8, sparkle 0, pendant fallen glow, no pulse', () => {
     const v = evaluateCorruption(CORRUPT_DURATION, 17.2, createCorruptionValues())
-    for (const k of ['corrupt', 'hair', 'grow', 'armor', 'eyes', 'cracks', 'energy'] as const) expect(v[k]).toBeCloseTo(1, 6)
+    for (const k of ['corrupt', 'hair', 'grow', 'armor', 'eyes', 'energy'] as const) expect(v[k]).toBeCloseTo(1, 6)
+    expect(v.cracks).toBeCloseTo(FALLEN_CRACKS, 6)
     expect(v.spread).toBeCloseTo(SPREAD_ALL, 6)
     expect(v.sparkle).toBeCloseTo(0, 6)
     expect(v.pendant).toBeCloseTo(FALLEN_PENDANT, 6)

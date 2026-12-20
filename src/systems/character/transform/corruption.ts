@@ -76,6 +76,9 @@ export interface CorruptionValues {
   wave: number
 }
 
+/** settled crack glow in the fallen form (the peak during the spread is 1) */
+export const FALLEN_CRACKS = 0.5
+
 export function createCorruptionValues(): CorruptionValues {
   return {
     tc: 0,
@@ -142,7 +145,9 @@ export function evaluateCorruption(tc: number, time: number, out: CorruptionValu
 
   // stage 2: darkness spreads from the sword tip into the hand, up the arm, across the body
   out.spread = SPREAD_NONE + (SPREAD_ALL - SPREAD_NONE) * ss(1.4, 4.4, t)
-  out.cracks = ss(1.7, 4.6, t)
+  // the cracks flare while the corruption spreads, then calm to a restrained glow (Phase 3 QA:
+  // a full-strength crack pattern over every surface read as too strong in the settled fallen form)
+  out.cracks = ss(1.7, 4.6, t) * (1 - (1 - FALLEN_CRACKS) * ss(5.4, 7.4, t))
   // the front passes the head at spread ~1.3 (tc ~3.1): the hair darkens behind it
   out.hair = ss(2.9, 4.7, t)
 

@@ -50,7 +50,7 @@ export function ControlBar() {
 
   const cinematic = cameraMode === 'cinematic'
   const maiden = character === 'female'
-  const travellerName = maiden ? 'Celestial Maiden' : 'Celestial Wanderer'
+  const travellerName = maiden ? 'Aelira' : 'Kaien'
   const firstPerson = viewMode === 'first'
 
   return (

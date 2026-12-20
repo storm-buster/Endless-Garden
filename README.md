@@ -39,7 +39,7 @@ your browser → "High performance").
 | Mouse wheel | Zoom the camera in / out |
 | Shift | Run; keep holding to break into a sprint |
 | Space | Jump |
-| **C** | Switch between the Celestial Wanderer and the Celestial Maiden |
+| **C** | Switch between Kaien and Aelira |
 | **I** | Toggle the Inverted World (press again mid-transition to rewind) |
 | **V** | Third-person / first-person view (first person = the original explorer camera) |
 | **H** | Draw or sheathe the sword |
@@ -84,7 +84,7 @@ Full details: [docs/CONTROLS.md](docs/CONTROLS.md).
 
 **The Celestial Wanderers** (Phase 3)
 - A playable third-person character instead of the floating camera: the silver-haired
-  Celestial Wanderer or the Celestial Maiden (C switches at any time with a magical
+  Kaien or Aelira (C switches at any time with a magical
   dissolve; the choice is remembered), each carrying a celestial sword (H sheathes it).
 - Both are fully procedural, rigged and skinned at runtime (one shared humanoid skeleton,
   spring-bone hair and cloth driven by the garden's own wind), lit and shadowed by the
@@ -93,6 +93,9 @@ Full details: [docs/CONTROLS.md](docs/CONTROLS.md).
   the inversion: the corruption spreads from the sword up the arm, the clothes turn black,
   the hair darkens and grows, armour materialises and the eyes ignite crimson - the Fallen
   Monarch and the Fallen Empress. Returning to the garden reverses it.
+- Phase 4: anime-style faces redesigned from the reference portraits in
+  public/assets/references/ (painted gemstone eyes with star catchlights, toon-shaded skin,
+  new hair, earrings, collars and floral ornaments), with facial animation and facial corruption.
 - The character bends the grass and flowers, scatters petals, scares fireflies, leaves
   footstep effects and has its own subtle synthesized footsteps, cloth and sword sounds.
 ## Graphics presets
