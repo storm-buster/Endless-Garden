@@ -5,6 +5,7 @@ import { autoSkin, computeSpread } from '../../systems/character/rig'
 import { createCharacterMaterial } from '../../systems/character/characterMaterial'
 import { FRAME_PRIORITY } from '../../config/frame'
 import { startup } from '../../config/startup'
+import { WORLD } from '../../config/world'
 import type { QualityLevel } from '../../config/quality'
 import { useSubsystemReady } from '../../hooks/useSubsystemReady'
 import { useGardenStore } from '../../stores/useGardenStore'
@@ -130,11 +131,15 @@ export default function Character() {
     const dt = Math.min(Math.max(delta, 0), 0.1)
     const time = sharedUniforms.uTime.value
     characterUniforms.uChTime.value = time
-    if (!characterState.initialized && cameraState.initialized) {
-      // no player controller yet: stand where the camera stands (debug cameras orbit it)
-      const c = cameraState.position
-      characterState.position.set(c.x, terrainHeight(c.x, c.z), c.z)
-      characterState.heading = cameraState.yaw
+    if (!characterState.initialized) {
+      // no player controller mounted (debug ?only= lists): stand on the terrain where the
+      // camera stands, or at the spawn point (debug cameras orbit the character)
+      const c = cameraState.initialized ? cameraState.position : null
+      const x = c ? c.x : (startup.cam?.x ?? WORLD.spawn.x)
+      const z = c ? c.z : (startup.cam?.z ?? WORLD.spawn.z)
+      characterState.position.set(x, terrainHeight(x, z), z)
+      characterState.groundHeight = characterState.position.y
+      characterState.heading = c ? cameraState.yaw : (startup.cam?.yawDeg ?? WORLD.spawn.yawDeg) * DEG2RAD
     }
     updateTransformation(dt, time, { male: chars.male.instance, female: chars.female.instance })
     for (const c of [chars.male, chars.female]) {
