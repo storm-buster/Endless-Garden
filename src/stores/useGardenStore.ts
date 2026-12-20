@@ -12,6 +12,8 @@ import type { WorldId } from '../systems/world/worldState'
  * `windState`, `cameraState`, `sharedUniforms`) to avoid React re-renders.
  */
 export type CameraMode = 'explore' | 'cinematic'
+export type CharacterId = 'male' | 'female'
+export type ViewMode = 'third' | 'first'
 /** How the visitor is interacting: mouse/keyboard ('pointer') or a touch screen. */
 export type InputMode = 'pointer' | 'touch'
 
@@ -35,6 +37,10 @@ export interface GardenSettings {
   petals: boolean
   /** Comfort option: no chromatic aberration / distortion, softer flashes and grain. */
   reducedEffects: boolean
+  /** Playable character (remembered across sessions). */
+  character: CharacterId
+  /** Camera perspective: third-person (default) or the original first-person explorer. */
+  viewMode: ViewMode
 }
 
 export interface GardenState extends GardenSettings {
@@ -77,6 +83,14 @@ export interface GardenState extends GardenSettings {
   setReducedEffects: (value: boolean) => void
   setWorld: (world: WorldId) => void
   toggleWorld: () => void
+  /** Sword in hand (true) or sheathed on the back. */
+  swordDrawn: boolean
+  setCharacter: (character: CharacterId) => void
+  toggleCharacter: () => void
+  setViewMode: (mode: ViewMode) => void
+  toggleView: () => void
+  setSwordDrawn: (drawn: boolean) => void
+  toggleSword: () => void
   enter: () => void
   setPointerLocked: (locked: boolean) => void
   setInputMode: (mode: InputMode) => void
@@ -103,8 +117,11 @@ export const useGardenStore = create<GardenState>()(
       showStats: startup.debug,
       petals: true,
       reducedEffects: false,
+      character: startup.char ?? 'male',
+      viewMode: startup.view ?? 'third',
 
       // session state
+      swordDrawn: startup.sword !== 'sheathed',
       timeOfDay: startup.time ?? DEFAULT_START_HOUR,
       world: startup.world ?? 'garden',
       isPlaying: !startup.freeze,
@@ -138,6 +155,12 @@ export const useGardenStore = create<GardenState>()(
       setReducedEffects: (value) => set({ reducedEffects: value }),
       setWorld: (world) => set({ world }),
       toggleWorld: () => set({ world: get().world === 'garden' ? 'inverted' : 'garden' }),
+      setCharacter: (character) => set({ character }),
+      toggleCharacter: () => set({ character: get().character === 'male' ? 'female' : 'male' }),
+      setViewMode: (mode) => set({ viewMode: mode }),
+      toggleView: () => set({ viewMode: get().viewMode === 'third' ? 'first' : 'third' }),
+      setSwordDrawn: (drawn) => set({ swordDrawn: drawn }),
+      toggleSword: () => set({ swordDrawn: !get().swordDrawn }),
       enter: () => set({ hasEntered: true }),
       setPointerLocked: (locked) => set({ pointerLocked: locked }),
       setInputMode: (mode) => {
@@ -157,6 +180,8 @@ export const useGardenStore = create<GardenState>()(
         invertY: s.invertY,
         petals: s.petals,
         reducedEffects: s.reducedEffects,
+        character: s.character,
+        viewMode: s.viewMode,
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<GardenSettings>
@@ -164,6 +189,13 @@ export const useGardenStore = create<GardenState>()(
         if (!isQualityLevel(merged.quality)) merged.quality = current.quality
         // URL overrides always win over persisted settings (deep links, QA captures).
         if (startup.quality) merged.quality = startup.quality
+        if (merged.character !== 'male' && merged.character !== 'female') merged.character = current.character
+        if (merged.viewMode !== 'third' && merged.viewMode !== 'first') merged.viewMode = current.viewMode
+        if (startup.char) merged.character = startup.char
+        if (startup.view) merged.viewMode = startup.view
+        // QA captures never inherit a remembered character/perspective
+        if (startup.capture && !startup.char) merged.character = 'male'
+        if (startup.capture && !startup.view) merged.viewMode = 'third'
         if (startup.capture) merged.showStats = startup.debug
         return merged
       },

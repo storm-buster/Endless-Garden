@@ -20,6 +20,7 @@ export function Experience() {
       <EnvironmentController />
       <Lighting />
       <Subsystem name="controls" load={() => import('../controls/CameraRig')} />
+      <Subsystem name="character" load={() => import('../character/Character')} />
       <Subsystem name="atmosphere" load={() => import('../atmosphere/Atmosphere')} />
       <Subsystem name="terrain" load={() => import('../environment/Terrain')} />
       <Subsystem name="vegetation" load={() => import('../vegetation/Vegetation')} />

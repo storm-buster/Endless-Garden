@@ -23,6 +23,10 @@ export const FRAME_PRIORITY = {
   environment: -100,
   wind: -90,
   streaming: -60,
+  /** playable character: transformation, pose, secondary motion, attachments (after wind) */
+  character: -50,
+  /** character effects: particles, vegetation push, audio cues (after the pose) */
+  characterFx: -45,
   lighting: -40,
   effects: -20,
   debug: -5,
