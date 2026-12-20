@@ -29,6 +29,7 @@ export function buildFemaleOutfit(ctx: PartContext): CharacterPart {
   ]
   const hair = buildHair(ctx, q)
   const acc = buildAccessories(ctx, q)
+  fabric.push(...acc.fabric)
 
   const objects: Object3D[] = []
   const geos: BufferGeometry[] = []

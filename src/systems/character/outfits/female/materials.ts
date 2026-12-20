@@ -72,11 +72,12 @@ const FABRIC_COLOR = /* glsl */ `
     float fgKind = vFab.x;
     float fgC = chSpreadMask(vChSpread, vChLocal);
     float fgE = chSpreadEdge(vChSpread, vChLocal);
-    vec3 fgBlue = vec3(0.6, 0.73, 0.93);
-    vec3 fgCel = fgKind < 0.5 ? vec3(0.93, 0.9, 0.83) : (fgKind < 1.5 ? fgBlue : (fgKind < 2.5 ? vec3(0.8, 0.85, 0.94) : vec3(0.86, 0.84, 0.8)));
+    vec3 fgBlue = vec3(0.3, 0.56, 0.56);
+    vec3 fgTeal = vec3(0.035, 0.17, 0.19);
+    vec3 fgCel = fgKind < 0.5 ? vec3(0.93, 0.9, 0.83) : (fgKind < 1.5 ? fgBlue : (fgKind < 2.5 ? vec3(0.9, 0.9, 0.87) : (fgKind < 3.5 ? vec3(0.86, 0.84, 0.8) : vec3(0.95, 0.94, 0.9))));
     vec3 fgFal = fgKind < 0.5 ? vec3(0.02, 0.018, 0.022) : (fgKind < 1.5 ? vec3(0.3, 0.012, 0.028) : (fgKind < 2.5 ? vec3(0.07, 0.004, 0.012) : vec3(0.022, 0.02, 0.026)));
     if (!gl_FrontFacing) {
-      fgCel = mix(fgCel, fgBlue, 0.6);
+      fgCel = mix(fgCel, fgTeal * 2.2, 0.55);
       fgFal = vec3(0.2, 0.008, 0.02);
     }
     float fgN = chFbm(vChLocal * vec3(18.0, 5.0, 18.0) + vFab.w * 13.0);
@@ -86,9 +87,14 @@ const FABRIC_COLOR = /* glsl */ `
     fgFal = mix(fgFal, vec3(0.3, 0.012, 0.03), fgBand * 0.45 * step(fgKind, 0.5));
     // embroidered border: two gold rules, a scroll wave and star motifs
     float fgEmb = 0.0;
+    float fgTealM = 0.0;
     float fgD = vFab.y;
     if (vFx.w > 0.0) fgD = min(fgD, mix(vFx.y, vFx.z, uChGrow) - vFx.x);
-    if (fgD < 0.07) {
+    if (fgKind > 3.5) {
+      // collar: dark teal edging + a gold trim line inside it
+      fgTealM = 1.0 - smoothstep(0.0056, 0.0068, fgD);
+      fgEmb = 1.0 - smoothstep(0.0006, 0.0013, abs(fgD - 0.0079));
+    } else if (fgD < 0.07) {
       float fgL1 = 1.0 - smoothstep(0.0012, 0.003, abs(fgD - 0.01));
       float fgL2 = 1.0 - smoothstep(0.001, 0.0025, abs(fgD - 0.052));
       float fgPh = vFab.z * 6.2831853 * 16.0;
@@ -106,7 +112,8 @@ const FABRIC_COLOR = /* glsl */ `
     fgEmb = max(fgEmb, fgDot * step(fgKind, 1.5));
     vec3 fgGold = vec3(1.0, 0.76, 0.34);
     vec3 fgCol = mix(fgCel, fgFal, fgC);
-    fgCol = mix(fgCol, mix(fgGold, vec3(0.4, 0.41, 0.48), fgC), fgEmb);
+    fgCol = mix(fgCol, mix(fgTeal, vec3(0.07, 0.008, 0.03), fgC), fgTealM);
+    fgCol = mix(fgCol, mix(fgGold, vec3(0.13, 0.085, 0.04), fgC), fgEmb);
     diffuseColor.rgb = fgCol;
     fgMetal = fgEmb * 0.35;
     fgRough = mix(mix(0.8, 0.5, fgC), 0.3, fgEmb);
@@ -148,8 +155,9 @@ const METAL_COLOR = /* glsl */ `
     vec3 fmSilver = vec3(0.86, 0.88, 0.94);
     vec3 fmDarkSilver = vec3(0.4, 0.41, 0.47);
     vec3 fmBlack = vec3(0.045, 0.045, 0.055);
-    vec3 fmCel = fmK < 0.5 ? fmGold : (fmK < 1.5 ? fmBlack : (fmK < 2.5 ? fmSilver : mix(fmSilver, fmGold, 0.35)));
-    vec3 fmFal = fmK < 0.5 ? mix(fmDarkSilver, fmBlack, 0.35) : fmBlack * 1.3;
+    // kinds: 0 gold (fallen: blackened gold), 1 dark armour, 2 silver trim, 3 plate, 4 flower gold (fallen: black metal)
+    vec3 fmCel = fmK < 0.5 ? fmGold : (fmK < 1.5 ? fmBlack : (fmK < 2.5 ? fmSilver : (fmK < 3.5 ? mix(fmSilver, fmGold, 0.35) : fmGold)));
+    vec3 fmFal = fmK < 0.5 ? vec3(0.15, 0.1, 0.055) : (fmK > 3.5 ? vec3(0.03, 0.026, 0.036) : fmBlack * 1.3);
     fmFal = mix(fmFal, fmDarkSilver, fmEng * step(0.5, fmK) * 0.8);
     fmCel = mix(fmCel, fmCel * 0.7, fmEng * 0.5);
     float fmMix = (fmK > 0.5 && fmK < 1.5) ? 1.0 : fmC;
@@ -178,12 +186,13 @@ const GEM_COLOR = /* glsl */ `
   {
     float fjK = vFab.x;
     float fjC = chSpreadMask(vChSpread, vChLocal);
-    vec3 fjCel = fjK < 0.5 ? vec3(0.5, 0.78, 1.0) : (fjK < 1.5 ? vec3(0.72, 0.92, 1.0) : vec3(1.0, 0.86, 0.58));
+    // kinds: 0 small teal gem, 1 pendant crystal, 2 star ornament, 3 ruby, 4 teal (brooch)
+    vec3 fjCel = fjK < 0.5 ? vec3(0.25, 0.75, 0.72) : (fjK < 1.5 ? vec3(0.72, 0.92, 1.0) : (fjK < 2.5 ? vec3(1.0, 0.86, 0.58) : (fjK < 3.5 ? vec3(0.95, 0.08, 0.14) : vec3(0.08, 0.62, 0.58))));
     float fjVein = chNoise(vChLocal * 90.0 + vFab.y * 11.0);
     vec3 fjFal = mix(vec3(0.05, 0.0, 0.01), vec3(0.95, 0.03, 0.06), smoothstep(0.35, 0.8, fjVein));
     diffuseColor.rgb = mix(fjCel * 0.55, fjFal * 0.4, fjC);
     float fjTw = 0.75 + 0.25 * sin(uChTime * 3.1 + vFab.y * 17.0);
-    float fjGlow = fjK > 0.5 && fjK < 1.5 ? 2.6 * uChPendant : (fjK > 1.5 ? 0.9 : 0.75);
+    float fjGlow = fjK > 0.5 && fjK < 1.5 ? 1.1 * uChPendant : (fjK > 2.5 ? 0.55 : (fjK > 1.5 ? 0.9 : 0.75));
     totalEmissiveRadiance += mix(fjCel * fjGlow * fjTw, fjFal * (fjK > 0.5 && fjK < 1.5 ? 2.2 * max(uChPendant, 0.35) : 1.3) * (0.7 + 0.3 * sin(uChTime * 1.4)), fjC);
     totalEmissiveRadiance += vec3(1.0, 0.07, 0.04) * (1.0 - vAppear) * 2.5 * step(0.001, vAppear);
   }
@@ -201,14 +210,23 @@ const HAIR_COLOR = /* glsl */ `
     float fhRnd = vFab.w;
     float fhL = vFx.w > 0.0 ? mix(vFx.y, vFx.z, uChGrow) : vFab.y;
     float fhTip = clamp(fhS / max(fhL, 0.01), 0.0, 1.0);
+    // static pieces (cap, braid): aFx.x = ambient occlusion
+    float fhAO = vFx.w > 0.0 ? 0.0 : clamp(vFx.x, 0.0, 0.8);
     float fhStreak = chNoise(vec3(vFab.z * 7.0 + fhRnd * 40.0, fhS * 1.2, fhRnd * 7.0));
     float fhFine = chNoise(vec3(vFab.z * 34.0 + fhRnd * 17.0, fhS * 3.0, 1.0));
-    vec3 fhCel = mix(vec3(0.85, 0.87, 0.92), vec3(0.6, 0.74, 0.98), smoothstep(0.55, 0.9, fhStreak) * 0.6 + fhTip * 0.12);
-    fhCel *= 0.8 + 0.26 * fhFine;
-    vec3 fhFal = mix(vec3(0.008, 0.008, 0.014), vec3(0.26, 0.008, 0.03), smoothstep(0.62, 0.9, fhStreak) * 0.6);
-    fhFal *= 0.65 + 0.6 * fhFine;
+    // celestial: midnight purple, deep indigo roots / underside, soft lavender toward the wavy ends
+    vec3 fhCel = mix(vec3(0.034, 0.016, 0.05), vec3(0.075, 0.036, 0.098), smoothstep(0.45, 0.85, fhStreak));
+    float fhEnds = smoothstep(0.42, 0.95, fhTip) * smoothstep(0.28, 0.55, fhS);
+    fhCel = mix(fhCel, vec3(0.25, 0.155, 0.37), fhEnds * (0.35 + 0.45 * fhStreak));
+    fhCel = mix(vec3(0.016, 0.009, 0.03), fhCel, smoothstep(0.0, 0.12, fhS));
+    fhCel *= 0.8 + 0.3 * fhFine;
+    // fallen: black / midnight purple, violet undertone, crimson strands
+    vec3 fhFal = mix(vec3(0.009, 0.006, 0.016), vec3(0.05, 0.02, 0.085), smoothstep(0.35, 0.8, fhStreak) * 0.7);
+    fhFal = mix(fhFal, vec3(0.26, 0.012, 0.04), smoothstep(0.72, 0.92, fhStreak) * 0.32);
+    fhFal *= 0.7 + 0.55 * fhFine;
     vec3 fhCol = mix(fhCel, fhFal, uChHair);
-    fhCol *= mix(0.72, 1.0, smoothstep(0.0, 0.1, fhS));
+    if (!gl_FrontFacing) fhCol *= vec3(0.6, 0.5, 0.78);
+    fhCol *= 1.0 - fhAO;
     float fhFade = smoothstep(fhL - 0.3, fhL, fhS) * uChHair * step(0.0001, vFx.w);
     fhCol = mix(fhCol, vec3(0.0), fhFade * 0.92);
     if (fhFade > 0.2) {
@@ -228,14 +246,15 @@ const HAIR_LIGHT = /* glsl */ `
   {
     vec3 fhH = normalize(directLight.direction + geometryViewDir);
     float fhD1 = dot(fhT, fhH);
-    float fhSpec1 = pow(sqrt(max(1.0 - fhD1 * fhD1, 0.0)), 90.0);
+    // crisp anime highlight band (thresholded Kajiya-Kay, no glossy lobe)
+    float fhBand = smoothstep(0.45, 0.6, pow(sqrt(max(1.0 - fhD1 * fhD1, 0.0)), 60.0));
     vec3 fhT2 = normalize(fhT + geometryNormal * 0.3);
     float fhD2 = dot(fhT2, fhH);
-    float fhSpec2 = pow(sqrt(max(1.0 - fhD2 * fhD2, 0.0)), 22.0);
+    float fhSpec2 = pow(sqrt(max(1.0 - fhD2 * fhD2, 0.0)), 18.0);
     float fhAtt = saturate(dot(geometryNormal, directLight.direction) * 0.6 + 0.4);
-    vec3 fhC1 = mix(vec3(1.0, 0.98, 0.95), vec3(0.45, 0.42, 0.5), uChHair) * 0.32;
-    vec3 fhC2 = mix(vec3(0.5, 0.68, 1.0), vec3(0.55, 0.02, 0.05), uChHair) * 0.42;
-    reflectedLight.directSpecular += directLight.color * (fhC1 * fhSpec1 + fhC2 * fhSpec2) * fhAtt;
+    vec3 fhC1 = mix(vec3(0.7, 0.6, 0.95), vec3(0.32, 0.16, 0.42), uChHair) * 0.22;
+    vec3 fhC2 = mix(vec3(0.4, 0.27, 0.75), vec3(0.34, 0.03, 0.12), uChHair) * 0.12;
+    reflectedLight.directSpecular += directLight.color * (fhC1 * fhBand + fhC2 * fhSpec2) * fhAtt;
   }
 `
 
@@ -277,7 +296,7 @@ export function createFemaleMaterials(ctx: PartContext): FemaleMaterials {
   })
   const hair = createCharacterMaterial(ctx, {
     name: 'ch-female-hair',
-    params: { color: 0xffffff, roughness: 0.5, metalness: 0, side: DoubleSide },
+    params: { color: 0xffffff, roughness: 0.78, metalness: 0, side: DoubleSide },
     vertexPars: GROW_VERTEX_PARS,
     vertexObject: GROW_VERTEX,
     fragmentPars: HAIR_PARS,

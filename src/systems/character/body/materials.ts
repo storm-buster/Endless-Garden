@@ -56,9 +56,9 @@ const KAIEN: FacePalette = {
 }
 
 const AELIRA: FacePalette = {
-  irisTop: new Color(0.015, 0.09, 0.3),
-  irisMid: new Color(0.03, 0.5, 0.58),
-  irisLow: new Color(0.05, 0.5, 0.26),
+  irisTop: new Color(0.008, 0.045, 0.2),
+  irisMid: new Color(0.02, 0.34, 0.4),
+  irisLow: new Color(0.03, 0.4, 0.17),
   irisGlow: new Color(0.96, 0.86, 0.42),
   fallCore: new Color(0.95, 0.04, 0.12),
   fallOuter: new Color(0.03, 0.0, 0.04),
@@ -284,7 +284,7 @@ const SKIN_COLOR = /* glsl */ `
   eyeArea *= 1.0 - crease * 0.14 * (1.0 - inside);
   skin = mix(skin, eyeArea, eyeZone);
   float eyeEmit = inside * eyeZone;
-  totalEmissiveRadiance += ic * irisM * (1.0 - pupil) * eyeEmit * mix(0.16, 0.0, ce);
+  totalEmissiveRadiance += ic * irisM * (1.0 - pupil) * eyeEmit * mix(0.1, 0.0, ce);
   totalEmissiveRadiance += uBdIrisGlow * smoothstep(-0.35, -0.95, gy) * irisM * eyeEmit * 0.35 * (1.0 - ce);
   totalEmissiveRadiance += catCol * cat * eyeEmit * 0.85;
   totalEmissiveRadiance += (uBdFallCore * (1.0 - smoothstep(0.1, 0.62, r)) * 0.85 + pupilCol * pupil * 1.1) * irisM * eyeEmit * ce;

@@ -14,7 +14,9 @@ import {
 import { torsoPoint } from '../../bodyProfile'
 import { ARM_DIR_R, type BoneName } from '../../rig'
 import type { PartContext } from '../../types'
+import { faceFrame } from '../../body/head'
 import { finish, grid, primitive, setAppear, smooth, type SkinSpec, type V4 } from './geo'
+import { femaleBraidFrame } from './hair'
 import { limbFrame, limbPoint } from './garments'
 
 /** chain names created here (for the report) */
@@ -71,9 +73,61 @@ function piece(ctx: PartContext, g: BufferGeometry, skin: SkinSpec, appear: numb
 
 const sb = (side: number, names: string[]): BoneName[] => names.map((n) => `${n}${side > 0 ? 'R' : 'L'}` as BoneName)
 
+/**
+ * Four-petal flower ornament (pointed, slightly cupped petals of metal kind `mk`, a thin ring
+ * and a central gem of kind `gk`) facing `n`, petals on the diagonals of `t`.
+ */
+function flower(
+  metal: BufferGeometry[],
+  gems: BufferGeometry[],
+  ctx: PartContext,
+  at: Vector3,
+  n: Vector3,
+  t: Vector3,
+  size: number,
+  mk: number,
+  gk: number,
+  skin: SkinSpec,
+  seed: number,
+): void {
+  const N = n.clone().normalize()
+  const U = t.clone().addScaledVector(N, -t.dot(N)).normalize()
+  const V = new Vector3().crossVectors(N, U).normalize()
+  const m = new Matrix4()
+  for (let i = 0; i < 4; i++) {
+    const ang = Math.PI / 4 + (i * Math.PI) / 2
+    const dir = U.clone().multiplyScalar(Math.cos(ang)).addScaledVector(V, Math.sin(ang))
+    const side = new Vector3().crossVectors(N, dir)
+    const petal = new SphereGeometry(1, 8, 5)
+    const pa = petal.getAttribute('position')
+    for (let v = 0; v < pa.count; v++) {
+      const x = pa.getX(v)
+      let y = pa.getY(v)
+      const z = pa.getZ(v)
+      if (x > 0) y *= 1 - 0.74 * x * x
+      const px = (x + 1) * 0.5 * size
+      pa.setXYZ(v, px, y * size * 0.4, z * size * 0.12 + px * 0.2)
+    }
+    petal.computeVertexNormals()
+    m.makeBasis(dir, side, N).setPosition(at)
+    petal.applyMatrix4(m)
+    metal.push(piece(ctx, primitive(petal, [mk, seed + i, 0, 0]), skin, ALWAYS, at))
+  }
+  const ring = new TorusGeometry(size * 0.34, size * 0.075, 4, 14)
+  m.makeBasis(U, V, N).setPosition(at.clone().addScaledVector(N, size * 0.1))
+  ring.applyMatrix4(m)
+  metal.push(piece(ctx, primitive(ring, [mk, seed + 4, 0, 0]), skin, ALWAYS, at))
+  const g = place(primitive(new OctahedronGeometry(size * 0.36, 0), [gk, Math.random(), 0, 0] as V4), new Vector3(), null, new Vector3(1, 1, 0.7))
+  m.makeBasis(U, V, N).setPosition(at.clone().addScaledVector(N, size * 0.16))
+  g.applyMatrix4(m)
+  gems.push(piece(ctx, g, skin, ALWAYS, at))
+}
+
 export interface AccessoryGeometry {
   metal: BufferGeometry[]
   gems: BufferGeometry[]
+  /** fabric pieces (collar), merged into the outfit fabric mesh */
+  fabric: BufferGeometry[]
 }
 
 export function buildAccessories(ctx: PartContext, q: number): AccessoryGeometry {
@@ -228,25 +282,38 @@ export function buildAccessories(ctx: PartContext, q: number): AccessoryGeometry
     gems.push(piece(ctx, gem(0.011, 0, pts[4].clone().add(new Vector3(0, -0.012, 0))), { rigid: ch.bones[ch.bones.length - 1] }, ALWAYS))
   }
 
-  // ---- necklace (band at the base of the neck, dipping at the front) + glowing crystal pendant (short chain)
+  // ---- white standing collar (teal edge, gold trim; fabric kind 4) + golden four-petal brooch with a teal gem
   const tp = (y: number, a: number, off: number) => {
     const p = torsoPoint(ctx.profile, y, a, off, { x: 0, y: 0, z: 0 })
     return new Vector3(p.x, p.y, p.z)
   }
-  const necklace = grid({
-    rows: 2,
-    cols: seg(40),
-    closed: true,
+  const fabric: BufferGeometry[] = []
+  const gap = 0.2
+  const span = TAU - gap * 2
+  const yb = 1.372
+  const yt = (a: number) => 1.438 - 0.016 * Math.max(Math.sin(a), 0) ** 2
+  const neckCollar = grid({
+    rows: seg(7),
+    cols: seg(44),
     point(u, v, o) {
-      const a = u * TAU
-      const y = 1.386 - 0.05 * Math.max(Math.sin(a), 0) ** 2 + v * 0.005
-      o.copy(tp(y, a, 0.008))
+      const a = Math.PI / 2 + gap + u * span
+      const y = yb + v * (yt(a) - yb)
+      o.copy(tp(y, a, 0.006 + 0.005 * v * v))
     },
-    fab: () => [0, 8, 0, 0] as V4,
+    fab(u, v) {
+      const a = Math.PI / 2 + gap + u * span
+      const y = yb + v * (yt(a) - yb)
+      const dFront = Math.min(u, 1 - u) * span * 0.055
+      return [4, Math.min(yt(a) - y, dFront), u * span * 0.055, 0.6]
+    },
     outward: (p, o) => o.set(p.x, 0, p.z),
   })
-  metal.push(piece(ctx, twoSided(necklace), { bones: ['neck', 'upperChest'] }, ALWAYS))
-  const pendPts = [tp(1.334, Math.PI / 2, 0.012), tp(1.3, Math.PI / 2, 0.02), tp(1.262, Math.PI / 2, 0.024)]
+  fabric.push(finish(neckCollar, rig, { bones: ['neck', 'upperChest'] }))
+  const broochAt = tp(yb + 0.012, Math.PI / 2, 0.016)
+  const broochN = new Vector3(0, 0.15, -1).normalize()
+  flower(metal, gems, ctx, broochAt, broochN, new Vector3(1, 0, 0), 0.0135, 0, 4, { rigid: 'upperChest' }, 40)
+
+  const pendPts = [tp(yb - 0.004, Math.PI / 2, 0.014), tp(1.33, Math.PI / 2, 0.018), tp(1.292, Math.PI / 2, 0.022)]
   const pend = rig.addChain('fPendant', 'upperChest', pendPts, { kind: 'accessory', stiffness: 0.03, damping: 0.1, gravity: 1, wind: 0.1, drag: 0.3, radius: 0.012, collide: true })
   FEMALE_ACCESSORY_CHAINS.push(pend.name)
   const crystalAt = pendPts[1].clone().lerp(pendPts[2], 0.5)
@@ -258,58 +325,60 @@ export function buildAccessories(ctx: PartContext, q: number): AccessoryGeometry
   place(bail, pendPts[0].clone().lerp(pendPts[1], 0.45), new Euler(0, Math.PI / 2, 0))
   metal.push(piece(ctx, primitive(bail, [0, 10, 0, 0]), { rigid: pend.bones[0] }, ALWAYS))
 
-  // ---- circlet (gold -> dark silver), star gem; fallen: dark crown spikes
-  const head = ctx.profile.head
-  const hc = new Vector3(head.center[0], head.center[1] + 0.03, head.center[2])
-  const circ = new TorusGeometry(0.1, 0.0032, 6, seg(48))
-  place(circ, hc, new Euler(Math.PI / 2 - 0.2, 0, 0), new Vector3(1, 1.18, 1))
-  metal.push(piece(ctx, primitive(circ, [0, 11, 0, 0]), { rigid: 'head' }, ALWAYS))
-  const browAt = new Vector3(hc.x, hc.y - 0.021, hc.z - 0.121)
-  gems.push(piece(ctx, gem(0.012, 2, browAt, new Vector3(0.8, 1.5, 0.45)), { rigid: 'head' }, ALWAYS))
-  const nSp = 11
+  // ---- braid ornament: golden four-petal flower with a red gem (her left, above / behind the ear);
+  // fallen: black metal petals, blood-red gem, dark crown-like spikes rising from the braid (uChArmor)
+  const braid = femaleBraidFrame(ctx, 64)
+  const bAt = (t: number, o: Vector3, n: Vector3) => {
+    const L = braid.acc[braid.acc.length - 1]
+    let i = 0
+    while (i < braid.acc.length - 2 && braid.acc[i + 1] < t * L) i++
+    const f = (t * L - braid.acc[i]) / (braid.acc[i + 1] - braid.acc[i] || 1)
+    o.copy(braid.pts[i]).lerp(braid.pts[i + 1], f)
+    n.copy(braid.nor[i]).lerp(braid.nor[i + 1], f).normalize()
+    return new Vector3().subVectors(braid.pts[i + 1], braid.pts[i]).normalize()
+  }
+  {
+    const at = new Vector3()
+    const n = new Vector3()
+    const tan = bAt(0.5, at, n)
+    at.addScaledVector(n, 0.013)
+    flower(metal, gems, ctx, at, n, tan, 0.015, 4, 3, { rigid: 'head' }, 41)
+  }
+  const nSp = 9
   for (let k = 0; k < nSp; k++) {
-    const f = (k / (nSp - 1)) * 2 - 1
-    const beta = f * 1.75
-    const h = 0.03 + 0.07 * Math.pow(1 - Math.abs(f), 2.2)
-    const base = new Vector3(Math.sin(beta) * 0.1, 0, -Math.cos(beta) * 0.1 * 1.18)
-    base.applyEuler(new Euler(-0.2, 0, 0)).add(hc)
-    const dir = new Vector3(Math.sin(beta) * 0.25, 1, -Math.cos(beta) * 0.3).normalize()
-    const sp = new ConeGeometry(0.0065 + 0.004 * (1 - Math.abs(f)), h, 5, 1)
-    place(sp, base.clone().addScaledVector(dir, h / 2), new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir))
-    metal.push(piece(ctx, primitive(sp, [1, 12 + k, 0, 0]), { rigid: 'head' }, 0.42 + Math.abs(f) * 0.12, base))
+    const t = 0.06 + (k / (nSp - 1)) * 0.6
+    const base = new Vector3()
+    const n = new Vector3()
+    bAt(t, base, n)
+    if (Math.abs(t - 0.5) < 0.05) continue
+    const mid = 1 - Math.abs(t - 0.3) / 0.36
+    const h = 0.022 + 0.04 * Math.max(mid, 0) ** 1.5
+    const dir = n.clone().multiplyScalar(0.75).add(new Vector3(0, 0.65, 0)).normalize()
+    const sp = new ConeGeometry(0.0042 + 0.0025 * Math.max(mid, 0), h, 5, 1)
+    place(sp, base.clone().addScaledVector(n, 0.006).addScaledVector(dir, h / 2), new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir))
+    metal.push(piece(ctx, primitive(sp, [1, 12 + k, 0, 0]), { rigid: 'head' }, 0.42 + Math.abs(t - 0.3) * 0.25, base))
   }
-  gems.push(piece(ctx, gem(0.009, 0, browAt.clone().add(new Vector3(0, 0.045, 0.006)), new Vector3(0.8, 1.6, 0.45)), { rigid: 'head' }, 0.5))
 
-  // ---- hair ornaments: gold stars (left), crescent with dangling gem chains (right)
-  for (let k = 0; k < 3; k++) {
-    const beta = -1.45 - k * 0.32
-    const phi = 0.42 - k * 0.12
-    const at = new Vector3(
-      hc.x + Math.sin(beta) * Math.cos(phi) * 0.098,
-      head.center[1] + Math.sin(phi) * 0.122,
-      head.center[2] - Math.cos(beta) * Math.cos(phi) * 0.112,
-    )
-    gems.push(piece(ctx, gem(0.011 - k * 0.002, 2, at, new Vector3(1, 1, 0.45), new Euler(0, beta, 0.4)), { rigid: 'head' }, ALWAYS))
-    const ring = new TorusGeometry(0.012 - k * 0.002, 0.0022, 4, 10)
-    place(ring, at, new Euler(0, beta + Math.PI / 2, 0))
-    metal.push(piece(ctx, primitive(ring, [0, 20 + k, 0, 0]), { rigid: 'head' }, ALWAYS))
-  }
-  const crescentAt = new Vector3(hc.x + 0.096, head.center[1] + 0.035, head.center[2] + 0.03)
-  const cres = new TorusGeometry(0.022, 0.004, 5, seg(16), Math.PI * 1.25)
-  place(cres, crescentAt, new Euler(0, Math.PI / 2 - 0.3, 0.9))
-  metal.push(piece(ctx, primitive(cres, [0, 24, 0, 0]), { rigid: 'head' }, ALWAYS))
-  for (let j = 0; j < 2; j++) {
-    const s0 = crescentAt.clone().add(new Vector3(0.006, -0.02, j * 0.018 - 0.004))
-    const pts = [s0, s0.clone().add(new Vector3(0.004, -0.035, 0.002)), s0.clone().add(new Vector3(0.007, -0.07, 0.004)), s0.clone().add(new Vector3(0.008, -0.1 - j * 0.02, 0.006))]
-    const ch = rig.addChain(`fCharm${j}`, 'head', pts, { kind: 'accessory', stiffness: 0.02, damping: 0.08, gravity: 1, wind: 0.35, drag: 0.4, radius: 0.008, collide: true, supernatural: 0.5 })
+  // ---- hanging earrings: gold stud, links + bead, gold cap, ruby crystal drop (tiny chain swing)
+  const ff = faceFrame(ctx)
+  for (const sd of [-1, 1]) {
+    const lobe = (sd < 0 ? ff.lobeL : ff.lobeR).clone().add(new Vector3(sd * 0.002, 0, 0))
+    const pts = [lobe.clone(), lobe.clone().add(new Vector3(sd * 0.0008, -0.011, 0)), lobe.clone().add(new Vector3(sd * 0.0012, -0.021, 0))]
+    const ch = rig.addChain(`fEar${sd < 0 ? 'L' : 'R'}`, 'head', pts, { kind: 'accessory', stiffness: 0.05, damping: 0.12, gravity: 1, wind: 0.12, drag: 0.3, radius: 0.004, collide: true })
     FEMALE_ACCESSORY_CHAINS.push(ch.name)
-    for (let i = 0; i < ch.bones.length; i++) {
-      const link = new CylinderGeometry(0.0013, 0.0013, pts[i].distanceTo(pts[i + 1]), 4, 1)
-      const dir = pts[i + 1].clone().sub(pts[i]).normalize()
-      place(link, pts[i].clone().lerp(pts[i + 1], 0.5), new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir))
-      metal.push(piece(ctx, primitive(link, [0, 25 + i, 0, 0]), { rigid: ch.bones[i] }, ALWAYS))
-    }
-    gems.push(piece(ctx, gem(0.008, j === 0 ? 0 : 2, pts[3].clone(), new Vector3(0.8, 1.6, 0.8)), { rigid: ch.bones[ch.bones.length - 1] }, ALWAYS))
+    const stud = new SphereGeometry(0.0028, 8, 6)
+    place(stud, lobe.clone().add(new Vector3(sd * 0.001, 0, 0)), null)
+    metal.push(piece(ctx, primitive(stud, [0, 50, 0, 0]), { rigid: 'head' }, ALWAYS))
+    const link = new CylinderGeometry(0.0007, 0.0007, 0.009, 4, 1)
+    place(link, pts[0].clone().lerp(pts[1], 0.45), null)
+    metal.push(piece(ctx, primitive(link, [0, 51, 0, 0]), { rigid: ch.bones[0] }, ALWAYS))
+    const bead = new SphereGeometry(0.0022, 8, 6)
+    place(bead, pts[1].clone(), null)
+    metal.push(piece(ctx, primitive(bead, [0, 52, 0, 0]), { rigid: ch.bones[1] }, ALWAYS))
+    const capC = new ConeGeometry(0.0026, 0.004, 8, 1, true)
+    place(capC, pts[1].clone().add(new Vector3(0, -0.0045, 0)), new Euler(Math.PI, 0, 0))
+    metal.push(piece(ctx, twoSided(primitive(capC, [0, 53, 0, 0]), 0.0004), { rigid: ch.bones[1] }, ALWAYS))
+    gems.push(piece(ctx, gem(0.0042, 3, pts[1].clone().add(new Vector3(0, -0.0135, 0)), new Vector3(0.78, 2.3, 0.78), new Euler(0, 0.4, 0)), { rigid: ch.bones[1] }, ALWAYS))
   }
 
   // ---- fallen: high ornamental collar (behind the neck) + corset armour
@@ -345,5 +414,5 @@ export function buildAccessories(ctx: PartContext, q: number): AccessoryGeometry
   // neckline gem (bodice centre)
   const nl = torsoPoint(ctx.profile, 1.262, Math.PI / 2, 0.014, { x: 0, y: 0, z: 0 })
   gems.push(piece(ctx, gem(0.011, 0, new Vector3(nl.x, nl.y, nl.z)), { bones: ['chest', 'upperChest'] }, ALWAYS))
-  return { metal, gems }
+  return { metal, gems, fabric }
 }

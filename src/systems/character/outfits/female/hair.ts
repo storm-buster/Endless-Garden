@@ -7,36 +7,75 @@ import { grid, polyLength, resample, seeded, smooth } from './geo'
 /** chain names created here (for the report) */
 export const FEMALE_HAIR_CHAINS: string[] = []
 
+/** scalp point: beta 0 = front (-Z), PI/2 = right (+X); phi = elevation; off = height above the head ellipsoid */
+function scalpPoint(ctx: PartContext, beta: number, phi: number, off: number, o: Vector3): Vector3 {
+  const h = ctx.profile.head
+  return o.set(
+    h.center[0] + Math.sin(beta) * Math.cos(phi) * (h.radii[0] + off),
+    h.center[1] + Math.sin(phi) * (h.radii[1] + off * 0.9) + 0.004,
+    h.center[2] - Math.cos(beta) * Math.cos(phi) * (h.radii[2] + off),
+  )
+}
+
+// braid (her LEFT = -X): from the side part over the temple, above + behind the ear to the nape
+// (beta, phi, height above the head ellipsoid)
+const BRAID_CTRL: Array<[number, number, number]> = [
+  [-0.4, 1.14, 0.019],
+  [-0.82, 0.95, 0.021],
+  [-1.22, 0.7, 0.022],
+  [-1.6, 0.44, 0.023],
+  [-1.98, 0.22, 0.026],
+  [-2.3, -0.02, 0.033],
+  [-2.6, -0.24, 0.041],
+  [-2.84, -0.42, 0.046],
+]
+
+export interface BraidFrame {
+  pts: Vector3[]
+  /** outward (away from the head) unit normals */
+  nor: Vector3[]
+  /** arc length at each point */
+  acc: number[]
+}
+
+/** centre line of the braid (shared with the accessories: flower ornament, fallen crown spikes) */
+export function femaleBraidFrame(ctx: PartContext, count = 64): BraidFrame {
+  const h = ctx.profile.head
+  const C = new Vector3(...h.center)
+  const ctrl = BRAID_CTRL.map(([b, p, o]) => scalpPoint(ctx, b, p, o, new Vector3()))
+  const pts = resample(ctrl, count)
+  const nor = pts.map((p) => new Vector3().subVectors(p, C).normalize())
+  const acc = [0]
+  for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + pts[i].distanceTo(pts[i - 1]))
+  return { pts, nor, acc }
+}
+
 /**
- * Hair: a scalp cap (rigid to the head), a side-swept fringe (rigid), face-framing side
- * locks and a curtain of long back locks on chains (group 'fHair', ordered left -> right).
- * Each lock = 3 layered ribbons. Strands are built at the fallen length; the celestial
- * (waist) length is shown by collapsing the ribbon width past the visible length
- * (uChGrow lengthens it, tips taper; identical in the shadow pass).
+ * Hair (AELIRA): a scalp cap with a side part on her left (rigid), curved fringe locks from
+ * the part (rigid, above the eyes), wavy face-framing locks and a curtain of long wavy back
+ * locks on chains (group 'fHair', ordered right -> left; the left ear stays free), and a
+ * three-strand braid from the part down her left side behind the ear (interleaved lobes,
+ * rigid to the head). Strands are built at the fallen length; the celestial (waist) length
+ * is shown by collapsing the ribbon width past the visible length (uChGrow lengthens it,
+ * tips taper; identical in the shadow pass).
  */
 export function buildHair(ctx: PartContext, q: number): BufferGeometry[] {
   const rig = ctx.rig
   const head = ctx.profile.head
   const C = new Vector3(...head.center)
-  const Rr = new Vector3(...head.radii)
   const rnd = seeded(4242)
   const out: BufferGeometry[] = []
 
-  // scalp point: beta 0 = front (-Z), PI/2 = right (+X); phi = elevation
-  const scalp = (beta: number, phi: number, off: number, o: Vector3) =>
-    o.set(
-      C.x + Math.sin(beta) * Math.cos(phi) * (Rr.x + off),
-      C.y + Math.sin(phi) * (Rr.y + off * 0.9) + 0.004,
-      C.z - Math.cos(beta) * Math.cos(phi) * (Rr.z + off),
-    )
+  const scalp = (beta: number, phi: number, off: number, o: Vector3) => scalpPoint(ctx, beta, phi, off, o)
   const hairline = (beta: number) => {
     const c = Math.cos(beta)
     const wf = Math.max(c, 0)
     const wb = Math.max(-c, 0)
     return 0.02 + 0.5 * Math.pow(wf, 1.6) - 0.78 * Math.pow(wb, 1.1)
   }
+  const PART = -0.36
 
-  // ---- cap
+  // ---- cap (aFab.z carries the signed angular distance to the part line for the shader)
   const cap = grid({
     rows: Math.round(20 * q),
     cols: Math.round(48 * q),
@@ -132,13 +171,15 @@ export function buildHair(ctx: PartContext, q: number): BufferGeometry[] {
   const capeTop = backZ(1.34) + 0.026
   const hairZ = (y: number) => Math.max(backZ(y) + 0.03, capeTop + (1.34 - y) * 0.2 + 0.035)
 
-  // ---- long back locks (curtain)
+  // ---- long wavy back locks (curtain): from her right side over the back to behind her left ear
   const n = q < 0.7 ? 10 : q > 1.1 ? 18 : 16
   const layers = q < 0.7 ? 2 : 3
   const bones = q < 0.7 ? 5 : 7
+  const b0 = 1.3
+  const b1 = Math.PI * 2 - 2.0
   for (let k = 0; k < n; k++) {
     const f = (k + 0.5) / n
-    const beta = 1.35 + f * (Math.PI * 2 - 2.7)
+    const beta = b0 + f * (b1 - b0)
     const side = Math.sin(beta)
     const backness = Math.max(-Math.cos(beta), 0)
     const path: Vector3[] = []
@@ -147,14 +188,16 @@ export function buildHair(ctx: PartContext, q: number): BufferGeometry[] {
       const phi = rootPhi + (Math.max(hairline(beta) - 0.1, -0.32) - rootPhi) * (i / 3)
       path.push(scalp(beta, phi, 0.017, new Vector3()))
     }
-    const nape = path[path.length - 1]
     const x0 = side * (0.06 + 0.07 * (1 - backness))
     const yEnd = 0.62 + rnd() * 0.08 + 0.12 * (1 - backness)
-    const ys = [1.36, 1.22, 1.06, 0.9, yEnd]
-    for (const y of ys) {
+    const ph = k * 1.9 + rnd() * 2
+    const amp = 0.011 + 0.006 * rnd()
+    for (let y = 1.36; y > yEnd + 0.01; y -= 0.075) {
       const spread = 1 + (1.36 - y) * 0.45
-      path.push(new Vector3(x0 * spread + (rnd() - 0.5) * 0.01, y, hairZ(y) + (1 - backness) * 0.012))
+      const wv = Math.sin((1.36 - y) * 17 + ph) * amp * smooth((1.36 - y) / 0.12)
+      path.push(new Vector3(x0 * spread + wv + (rnd() - 0.5) * 0.006, y, hairZ(y) + (1 - backness) * 0.012 + Math.cos((1.36 - y) * 17 + ph) * 0.004))
     }
+    path.push(new Vector3(x0 * (1 + (1.36 - yEnd) * 0.45) + Math.sin((1.36 - yEnd) * 17 + ph) * amp, yEnd, hairZ(yEnd) + (1 - backness) * 0.012))
     // chain from the nape down
     const sub = path.slice(3)
     const chainPts = resample(sub, bones + 1)
@@ -173,31 +216,37 @@ export function buildHair(ctx: PartContext, q: number): BufferGeometry[] {
     })
     FEMALE_HAIR_CHAINS.push(`fHair${k}`)
     const sNape = polyLength(path.slice(0, 4))
-    // celestial: waist length, layered (sides shorter)
-    const lenC = sNape + polyLength(resample(path.slice(3, 6), 8)) + (1.06 - (0.98 + 0.1 * (1 - backness) + rnd() * 0.03)) * 1.02
+    // celestial: waist length at the back, layered (sides shorter)
+    const below = resample(sub, 40)
+    let lenC = sNape
+    const yC = 1.0 + 0.1 * (1 - backness) + rnd() * 0.03
+    for (let i = 1; i < below.length && below[i].y > yC; i++) lenC += below[i].distanceTo(below[i - 1])
     lockRibbons(
       path,
       (p, s, o) => (s < sNape ? o.subVectors(p, C).normalize() : o.set(p.x * 0.6, 0, p.z - 0.02).normalize()),
-      (s, L) => (0.026 + 0.012 * smooth(s / 0.25)) * (1 - 0.75 * smooth((s - L * 0.6) / (L * 0.4))) * (1 + 0.15 * (1 - backness)),
+      (s, L) => (0.026 + 0.012 * smooth(s / 0.25)) * (1 - 0.8 * smooth((s - L * 0.55) / (L * 0.45))) * (1 + 0.18 * (1 - backness)),
       lenC,
       chain,
       sNape,
       layers,
     )
-    void nape
   }
 
-  // ---- face-framing side locks (chains, in front of the shoulders)
+  // ---- wavy face-framing locks (chains, in front of the shoulders); her left ones stay in front of the ear
   for (const sd of [1, -1]) {
     for (let j = 0; j < 2; j++) {
-      const beta = sd * (1.05 + j * 0.28)
+      // her right: over the ear (hidden like in the portrait); her left: in front of the ear, the earring stays free
+      const beta = sd * (sd > 0 ? 1.2 + j * 0.28 : 0.9 + j * 0.22)
       const path: Vector3[] = []
-      for (let i = 0; i < 3; i++) path.push(scalp(beta, 0.95 - i * 0.42, 0.017, new Vector3()))
-      const zf = j === 0 ? -0.11 : -0.07
-      path.push(new Vector3(sd * (0.085 + j * 0.02), 1.42, -0.04 + j * 0.03))
-      path.push(new Vector3(sd * (0.115 + j * 0.02), 1.3, zf + 0.02))
-      path.push(new Vector3(sd * (0.125 + j * 0.02), 1.17, zf))
-      path.push(new Vector3(sd * (0.122 + j * 0.02), 0.98, zf + 0.03))
+      for (let i = 0; i < 3; i++) path.push(scalp(beta, 0.95 - i * 0.42, 0.017 + 0.004 * j, new Vector3()))
+      const zf = (j === 0 ? -0.105 : -0.07) - (sd < 0 ? 0.012 : 0)
+      const xs = sd * (sd > 0 ? 1.08 : 1)
+      const wv = (y: number) => Math.sin((1.45 - y) * 21 + j * 1.3) * 0.02 * smooth((1.45 - y) / 0.1)
+      if (sd < 0) path.push(new Vector3(-0.098 - j * 0.02, 1.47, -0.084 + j * 0.03))
+      else path.push(new Vector3(xs * (0.083 + j * 0.02), 1.44, -0.045 + j * 0.03))
+      for (const y of [1.34, 1.24, 1.14, 1.04, 0.96]) {
+        path.push(new Vector3(xs * (0.118 + j * 0.02) + sd * wv(y), y, zf + 0.015 * (1.34 - y) + Math.cos((1.45 - y) * 16 + j) * 0.006))
+      }
       const chainPts = resample(path.slice(2), 5)
       const chain = rig.addChain(`fLock${sd > 0 ? 'R' : 'L'}${j}`, 'head', chainPts, {
         kind: 'hair',
@@ -212,11 +261,11 @@ export function buildHair(ctx: PartContext, q: number): BufferGeometry[] {
       })
       FEMALE_HAIR_CHAINS.push(chain.name)
       const sStart = polyLength(path.slice(0, 3))
-      const lenC = sStart + polyLength(resample(path.slice(2, 6), 10)) - 0.02 * j
+      const lenC = sStart + polyLength(resample(path.slice(2, 7), 12)) - 0.03 * j
       lockRibbons(
         path,
         (p, s, o) => (s < sStart ? o.subVectors(p, C).normalize() : o.set(p.x, 0, Math.min(p.z, -0.01)).normalize()),
-        (s, L) => (0.018 + 0.006 * smooth(s / 0.2)) * (1 - 0.7 * smooth((s - L * 0.55) / (L * 0.45))),
+        (s, L) => (0.017 + 0.007 * smooth(s / 0.2)) * (1 - 0.78 * smooth((s - L * 0.5) / (L * 0.5))) * (sd > 0 ? 1.15 : 0.85),
         lenC,
         chain,
         sStart,
@@ -225,30 +274,123 @@ export function buildHair(ctx: PartContext, q: number): BufferGeometry[] {
     }
   }
 
-  // ---- side-swept fringe (rigid to the head)
-  const fr = q < 0.7 ? 5 : 8
+  // ---- curved fringe locks from the side part (rigid), tips above the eyes / at the temples
+  // control points (beta, phi, off); the part is on her left (beta < 0), hair sweeps to her right
+  const FRINGE: Array<{ c: Array<[number, number, number]>; w: number; layers: number }> = [
+    // central lock: falls from the part to between the brows
+    { c: [[PART + 0.06, 1.3, 0.016], [-0.2, 0.98, 0.026], [-0.05, 0.66, 0.026], [0.03, 0.42, 0.02], [0.0, 0.25, 0.016]], w: 0.021, layers: 2 },
+    // over her right brow to the temple
+    { c: [[PART + 0.14, 1.32, 0.016], [0.12, 1.04, 0.028], [0.42, 0.7, 0.028], [0.6, 0.42, 0.022], [0.7, 0.16, 0.018]], w: 0.024, layers: 2 },
+    // long curved lock over her right temple / cheek
+    { c: [[PART + 0.3, 1.25, 0.017], [0.45, 0.98, 0.03], [0.85, 0.58, 0.03], [0.98, 0.2, 0.024], [1.0, -0.15, 0.02], [0.94, -0.42, 0.018]], w: 0.025, layers: 2 },
+    // from the part over her left forehead, curling toward the middle
+    { c: [[PART - 0.02, 1.26, 0.016], [-0.46, 0.96, 0.024], [-0.4, 0.66, 0.024], [-0.24, 0.43, 0.019], [-0.1, 0.3, 0.016]], w: 0.018, layers: 1 },
+    // crown volume swept to her right
+    { c: [[PART + 0.1, 1.42, 0.016], [0.35, 1.18, 0.03], [0.82, 0.88, 0.032], [1.12, 0.56, 0.028], [1.26, 0.3, 0.022]], w: 0.03, layers: 2 },
+    // a thin lock between the two brows
+    { c: [[PART + 0.2, 1.28, 0.017], [0.1, 0.98, 0.027], [0.16, 0.66, 0.025], [0.12, 0.44, 0.02], [0.06, 0.29, 0.016]], w: 0.014, layers: 1 },
+  ]
+  const fr = q < 0.7 ? 4 : FRINGE.length
   for (let k = 0; k < fr; k++) {
-    const f = (k + 0.5) / fr
-    const beta0 = -0.75 + f * 1.5
-    const sweep = beta0 + 0.55 * (beta0 >= -0.15 ? 1 : -0.6)
-    const path: Vector3[] = []
-    for (let i = 0; i < 5; i++) {
-      const t = i / 4
-      const phi = 1.25 - t * (1.25 - (0.32 - 0.12 * Math.abs(Math.sin(sweep))))
-      const b = beta0 + (sweep - beta0) * smooth(t)
-      path.push(scalp(b, phi, 0.016 + 0.012 * Math.sin(t * Math.PI) + 0.004 * t, new Vector3()))
-    }
-    const L = polyLength(path)
+    const spec = FRINGE[k]
+    const path = spec.c.map(([b, p, o]) => scalp(b, p, o, new Vector3()))
+    const L = polyLength(resample(path, 24))
     lockRibbons(
       path,
       (p, _s, o) => o.subVectors(p, C).normalize(),
-      (s) => 0.02 * (1 - 0.8 * smooth((s - L * 0.5) / (L * 0.5))) + 0.004,
+      (s) => spec.w * (0.85 + 0.25 * smooth(s / (L * 0.3))) * (1 - 0.82 * smooth((s - L * 0.45) / (L * 0.55))) + 0.002,
       L + 0.6,
       null,
       0,
-      1,
+      q < 0.7 ? 1 : spec.layers,
       L + 0.6,
     )
+  }
+
+  // ---- three-strand braid (interleaved lobes), rigid to the head
+  out.push(...buildBraid(ctx, q))
+  return out
+}
+
+/** plait: strand k follows lateral sin(th) and depth sin(2 th) (th = 2 PI s / period + 2 PI k / 3) */
+function buildBraid(ctx: PartContext, q: number): BufferGeometry[] {
+  const rig = ctx.rig
+  const { pts, nor, acc } = femaleBraidFrame(ctx, 96)
+  const L = acc[acc.length - 1]
+  const P = 0.04
+  const rows = Math.max(32, Math.round(66 * q))
+  const cols = q < 0.7 ? 5 : 6
+  const out: BufferGeometry[] = []
+  const T = new Vector3()
+  const W = new Vector3()
+  const N = new Vector3()
+  const at = (s: number, o: Vector3, n: Vector3) => {
+    const f = Math.min(Math.max(s / L, 0), 1) * (pts.length - 1)
+    const i = Math.min(Math.floor(f), pts.length - 2)
+    const t = f - i
+    o.copy(pts[i]).lerp(pts[i + 1], t)
+    n.copy(nor[i]).lerp(nor[i + 1], t).normalize()
+  }
+  const P0 = new Vector3()
+  const P1 = new Vector3()
+  const N0 = new Vector3()
+  const strandCentre = (k: number, s: number, o: Vector3) => {
+    at(s, P0, N0)
+    at(s + 0.002, P1, N)
+    T.subVectors(P1, P0).normalize()
+    W.crossVectors(T, N0).normalize()
+    const sc = (0.55 + 0.45 * smooth(s / (L * 0.14))) * (1 - 0.25 * smooth((s - L * 0.8) / (L * 0.2)))
+    const th = (s / P) * Math.PI * 2 + (k * Math.PI * 2) / 3
+    o.copy(P0)
+      .addScaledVector(W, Math.sin(th) * 0.0078 * sc)
+      .addScaledVector(N0, (Math.sin(2 * th) * 0.0036 + 0.002) * sc)
+    return sc
+  }
+  const c0 = new Vector3()
+  const c1 = new Vector3()
+  const st = new Vector3()
+  const sn = new Vector3()
+  const sw = new Vector3()
+  const nOut = new Vector3()
+  for (let k = 0; k < 3; k++) {
+    const rr = 0.31 + k * 0.17
+    const geo = grid({
+      rows,
+      cols,
+      closed: true,
+      point(u, v, o) {
+        const s = v * L
+        const sc = strandCentre(k, s, c0)
+        strandCentre(k, s + 0.0015, c1)
+        st.subVectors(c1, c0).normalize()
+        at(s, P0, nOut)
+        sn.copy(nOut).addScaledVector(st, -nOut.dot(st)).normalize()
+        sw.crossVectors(st, sn).normalize()
+        const a = u * Math.PI * 2
+        const th = (s / P) * Math.PI * 2 + (k * Math.PI * 2) / 3
+        // lobes: slightly fuller between the crossings
+        const lobe = 0.86 + 0.2 * Math.abs(Math.cos(th))
+        const end = 1 - 0.6 * smooth((v - 0.96) / 0.04)
+        o.copy(c0)
+          .addScaledVector(sw, Math.cos(a) * 0.0072 * sc * lobe * end)
+          .addScaledVector(sn, Math.sin(a) * 0.0048 * sc * lobe * end)
+      },
+      fab(u, v) {
+        return [0.1 + v * 0.3, 1, Math.cos(u * Math.PI * 2), rr]
+      },
+      fx(u, v) {
+        // static piece: aFx.x carries ambient occlusion (strand passing under, inner side)
+        const s = v * L
+        const th = (s / P) * Math.PI * 2 + (k * Math.PI * 2) / 3
+        const under = 0.5 - 0.5 * Math.sin(2 * th)
+        const inner = Math.max(-Math.sin(u * Math.PI * 2), 0)
+        return [Math.min(0.7, under * 0.42 + inner * 0.3), 0, 0, 0]
+      },
+      // (no orientation hint: the grid winding of a tube already faces outward)
+    })
+    rigidSkin(geo, rig, 'head')
+    computeSpread(geo, rig)
+    out.push(geo)
   }
   return out
 }
