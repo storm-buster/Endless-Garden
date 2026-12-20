@@ -3,7 +3,7 @@
  * captures at the same time; a heavy WebGL page per run would exhaust video memory and
  * RAM, so only a few headless browsers render at once. Others wait.
  *
- * Pools: 'dgpu' (discrete GPU, EG_DGPU_SLOTS, default 2) and 'igpu' (integrated GPU,
+ * Pools: 'dgpu' (discrete GPU, EG_DGPU_SLOTS, default 1) and 'igpu' (integrated GPU,
  * EG_IGPU_SLOTS, default 1). `acquireGpuSlot(root, label, ['dgpu', 'igpu'])` takes the
  * first free slot in the listed pools (in order) and reports which pool it got.
  *
@@ -15,7 +15,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 const POOL_SLOTS = {
-  dgpu: Math.max(1, Number(process.env.EG_DGPU_SLOTS ?? process.env.EG_GPU_SLOTS ?? 2) || 2),
+  dgpu: Math.max(1, Number(process.env.EG_DGPU_SLOTS ?? process.env.EG_GPU_SLOTS ?? 1) || 1),
   igpu: Math.max(0, Number(process.env.EG_IGPU_SLOTS ?? 1) || 0),
 }
 const STALE_MS = 15 * 60_000
