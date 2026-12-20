@@ -10,7 +10,7 @@ import { sharedUniforms } from '../../systems/lighting/sharedUniforms'
 import { cameraState } from '../../systems/camera/cameraState'
 import { terrainHeight } from '../../systems/terrain/heightField'
 import { bodyProfile } from '../../systems/character/bodyProfile'
-import { characterState, type Gender } from '../../systems/character/characterState'
+import { characterEvents, characterState, type Gender } from '../../systems/character/characterState'
 import { characterUniforms, createInstanceUniforms, type CharacterInstanceUniforms } from '../../systems/character/characterUniforms'
 import { collectSkinned, createRig, type CharacterRig } from '../../systems/character/rig'
 import type { Animator, CharacterPart, PartContext, SecondaryMotion } from '../../systems/character/types'
@@ -90,6 +90,8 @@ export default function Character() {
     }
     characterBundles.male = chars.male
     characterBundles.female = chars.female
+    // debug / QA handle
+    ;(window as unknown as { __character?: unknown }).__character = { state: characterState, events: characterEvents, uniforms: characterUniforms, bundles: characterBundles }
     return () => {
       for (const c of list) {
         scene.remove(c.rig.root)
