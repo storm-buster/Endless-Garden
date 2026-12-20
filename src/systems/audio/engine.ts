@@ -350,7 +350,15 @@ export class SoundscapeEngine {
     } else {
       this.master.gain.setTargetAtTime(0, now, 0.22)
       this.suspendTimer = window.setTimeout(() => {
-        if (!this.active && !this.disposed && this.ctx.state === 'running') this.ctx.suspend().catch(() => {})
+        if (this.active || this.disposed || this.ctx.state !== 'running') return
+        this.ctx
+          .suspend()
+          .then(() => {
+            // re-activated while the suspend was in flight (setActive(true) saw 'running' and
+            // skipped resume()): resume now, else the garden stays silent until a gesture
+            if (this.active && !this.disposed) this.ctx.resume().catch(() => {})
+          })
+          .catch(() => {})
       }, 1400)
     }
   }

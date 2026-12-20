@@ -192,8 +192,21 @@ export default function Soundscape() {
   // world → audio parameters at ~20 Hz (independent of the render loop)
   useEffect(() => {
     if (!wanted) return
+    let lastKick = 0
     const id = window.setInterval(() => {
-      if (engine && engine.isActive && !document.hidden) engine.update(readFrame())
+      if (!engine || !engine.isActive || document.hidden) return
+      // watchdog: active but the context is not running (a resume() that has not completed,
+      // or a browser/OS interruption): ask again, at most once a second
+      const state = engine.ctx.state as string
+      if (state === 'suspended' || state === 'interrupted') {
+        const now = performance.now()
+        if (now - lastKick > 1000) {
+          lastKick = now
+          engine.ctx.resume().catch(() => {})
+        }
+        return
+      }
+      engine.update(readFrame())
     }, UPDATE_MS)
     return () => window.clearInterval(id)
   }, [wanted])
