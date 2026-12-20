@@ -34,13 +34,18 @@ your browser → "High performance").
 
 | Input | Action |
 | --- | --- |
-| Mouse | Look around (click the garden to capture the mouse, Esc to release) |
-| W A S D / arrows | Walk · **Shift** run · **Space** gentle jump |
+| W A S D / arrows | Move the character (camera-relative) |
+| Mouse | Orbit the camera around the character (click the garden to capture the mouse, Esc to release) |
+| Mouse wheel | Zoom the camera in / out |
+| Shift | Run; keep holding to break into a sprint |
+| Space | Jump |
+| **C** | Switch between the Celestial Wanderer and the Celestial Maiden |
 | **I** | Toggle the Inverted World (press again mid-transition to rewind) |
-| C | Cinematic camera |
+| **V** | Third-person / first-person view (first person = the original explorer camera) |
+| **H** | Draw or sheathe the sword |
+| K | Cinematic camera |
 | F | Fullscreen |
-| H | Hide / show the interface |
-
+| U | Hide / show the interface |
 The glass control bar (bottom) has play/pause, a 24-hour time slider with sunrise,
 noon, golden hour, sunset and moon markers, and buttons for cinematic mode, the
 Inverted World, sound, fullscreen and settings (graphics preset, day speed, volume,
@@ -66,7 +71,7 @@ Full details: [docs/CONTROLS.md](docs/CONTROLS.md).
 - Fully synthesized adaptive soundscape (wind, grass, birds, insects, crickets, owls,
   the G–D–A night pad and the garden motif), spatialised and crossfaded by time of day.
 
-**The Inverted World** (Phase 2) — see [docs/INVERTED_WORLD.md](docs/INVERTED_WORLD.md)
+**The Inverted World** (Phase 2)
 - Same seed, same terrain, same flowers in the same places — re-shaded, re-lit and
   re-scored: no reload, no loading screen, no second copy of the world.
 - A 7.6 s cinematic transition in four stages (something is wrong → reality breaks →
@@ -77,6 +82,19 @@ Full details: [docs/CONTROLS.md](docs/CONTROLS.md).
   its own time-of-day palette, an eerie score that corrupts the garden's own motif,
   spatial sounds, and rare procedural psychological events (including the Crimson Pulse).
 
+**The Celestial Wanderers** (Phase 3)
+- A playable third-person character instead of the floating camera: the silver-haired
+  Celestial Wanderer or the Celestial Maiden (C switches at any time with a magical
+  dissolve; the choice is remembered), each carrying a celestial sword (H sheathes it).
+- Both are fully procedural, rigged and skinned at runtime (one shared humanoid skeleton,
+  spring-bone hair and cloth driven by the garden's own wind), lit and shadowed by the
+  same sun, moon, fireflies and fog as the meadow.
+- In the Inverted World the character transforms with the world, in four stages synced to
+  the inversion: the corruption spreads from the sword up the arm, the clothes turn black,
+  the hair darkens and grows, armour materialises and the eyes ignite crimson - the Fallen
+  Monarch and the Fallen Empress. Returning to the garden reverses it.
+- The character bends the grass and flowers, scatters petals, scares fireflies, leaves
+  footstep effects and has its own subtle synthesized footsteps, cloth and sword sounds.
 ## Graphics presets
 
 | Preset | Resolution scale | Vegetation | Fireflies | Shadows | Post |

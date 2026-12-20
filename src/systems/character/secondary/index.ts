@@ -1,8 +1,14 @@
 import type { CharacterRig } from '../rig'
 import type { SecondaryMotion } from '../types'
+import { createSecondarySolver } from './solver'
 
-/** STUB (replaced by the secondary-motion workstream): chains keep their bind shape. */
+export { createSecondarySolver, type SecondarySolver } from './solver'
+export { buildBodyCapsules, capsuleSurfaceDistance, updateCapsules, type BodyCapsules } from './capsules'
+
+/**
+ * Secondary motion (hair, cloth, accessories) of one character: simulates every chain
+ * in `rig.chains` (the list is final when this is created) - see solver.ts.
+ */
 export function createSecondaryMotion(rig: CharacterRig): SecondaryMotion {
-  void rig
-  return { update: () => {}, reset: () => {}, dispose: () => {} }
+  return createSecondarySolver(rig)
 }
