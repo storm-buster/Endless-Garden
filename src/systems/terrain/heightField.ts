@@ -1,6 +1,7 @@
 import { Vector3 } from 'three'
 import { fbm2, noise2 } from './noise'
 import { POND, TREE, smooth01 } from '../tree/treeLayout'
+import { CH, CHAPEL, chapelPadDistance, worldToChapel } from '../chapel/chapelLayout'
 
 /**
  * The single source of truth for the shape of the land — twin of
@@ -53,7 +54,48 @@ export function treeTerrainShape(x: number, z: number, h: number): number {
 }
 
 export function terrainHeight(x: number, z: number): number {
-  return treeTerrainShape(x, z, baseTerrainHeight(x, z))
+  return chapelTerrainShape(x, z, treeTerrainShape(x, z, baseTerrainHeight(x, z))) + chapelSteps(x, z)
+}
+
+function computeChapelFloor(): number {
+  let m = -Infinity
+  for (let i = 0; i <= 10; i++) {
+    for (let j = 0; j <= 8; j++) {
+      const u = CH.pad.u0 + ((CH.pad.u1 - CH.pad.u0) * i) / 10
+      const v = CH.pad.v0 + ((CH.pad.v1 - CH.pad.v0) * j) / 8
+      m = Math.max(m, baseTerrainHeight(CHAPEL.x + u * CHAPEL.ax + v * CHAPEL.px, CHAPEL.z + u * CHAPEL.az + v * CHAPEL.pz))
+    }
+  }
+  return m + 0.25
+}
+
+/** Chapel of Eternal Silence: floor level (m). The pad only ever raises the land. */
+export const CHAPEL_FLOOR = computeChapelFloor()
+
+/**
+ * The chapel's building pad (twin of egChapelTerrainShape in systems/chapel/chapelGlsl.ts):
+ * flat at CHAPEL_FLOOR under the building, easing back into the meadow over 7 m.
+ */
+export function chapelTerrainShape(x: number, z: number, h: number): number {
+  const dx = x - CHAPEL.x
+  const dz = z - CHAPEL.z
+  if (dx * dx + dz * dz > 70 * 70) return h
+  const l = worldToChapel(x, z)
+  const d = chapelPadDistance(l.u, l.v)
+  if (d >= 7) return h
+  const m = 1 - smooth01(0, 7, d)
+  return Math.max(h, h + (CHAPEL_FLOOR - h) * m)
+}
+
+/** CPU only (walking): the altar's three steps inside the chapel (the GPU floor stays flat). */
+export function chapelSteps(x: number, z: number): number {
+  const dx = x - CHAPEL.x
+  const dz = z - CHAPEL.z
+  if (dx * dx + dz * dz > 40 * 40) return 0
+  const l = worldToChapel(x, z)
+  if (Math.abs(l.v) > CH.altar.v || l.u < CH.altar.u0 || l.u > CH.inBack) return 0
+  const a = CH.altar.u0
+  return 0.3 * smooth01(a - 0.1, a + 0.1, l.u) + 0.3 * smooth01(a + 0.7, a + 0.9, l.u) + 0.3 * smooth01(a + 1.5, a + 1.7, l.u)
 }
 
 const EPS = 0.75

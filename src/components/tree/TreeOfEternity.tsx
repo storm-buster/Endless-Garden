@@ -41,7 +41,7 @@ import { treeHeartbeat } from '../../systems/tree/treeAudio'
 import { POND, TREE, TREE_OPEN, smooth01, treeRandom } from '../../systems/tree/treeLayout'
 import * as S from '../../systems/tree/treeShaders'
 import { getTreeSkeleton, hollowMask, type TreeBranch } from '../../systems/tree/treeSkeleton'
-import { resetTreeUniforms, treeUniforms } from '../../systems/tree/treeUniforms'
+import { resetTreeUniforms, treeRequests, treeUniforms } from '../../systems/tree/treeUniforms'
 import { windState } from '../../systems/wind/windState'
 import { worldState } from '../../systems/world/worldState'
 import { compileForComposer } from '../../utils/warmup'
@@ -597,6 +597,11 @@ function buildTree(level: QualityLevel): TreeRuntime {
     if (prevP >= 0 && prevP < AWAKEN_P && p >= AWAKEN_P) triggerBeat(1.5, true, camera)
     if (prevP > 0.15 && p <= 0.15 && worldState.transitioning) triggerBeat(1.2, false, camera)
     prevP = p
+    // the chapel's bell (and its midnight strikes) wake the heart
+    if (treeRequests.beat > 0) {
+      triggerBeat(Math.min(1.6, treeRequests.beat), p > 0.5, camera)
+      treeRequests.beat = 0
+    }
     if (!worldState.transitioning) {
       if (clock >= nextBeat) {
         const death = p > 0.5

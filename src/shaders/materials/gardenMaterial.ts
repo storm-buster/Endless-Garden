@@ -183,6 +183,17 @@ const GARDEN_LIGHT_TERMS = /* glsl */ `
     }
     vec3 egTWN = inverseTransformDirection( geometryNormal, viewMatrix );
     reflectedLight.directDiffuse += material.diffuseColor * ( egTreeHeartLight( vEgWorldPos, egTWN ) + uTreePulseColor * egTP.x );
+    // the Chapel of Eternal Silence: candlelight, light through the stained glass, a dimmer
+    // sky inside (the albedo scale only reaches the indirect term computed after this)
+    vec4 egCp = egCpLight( vEgWorldPos, egTWN, uKeyLightDirection );
+    if ( egCp.w < 0.999 ) {
+      #ifndef USE_SHADOWMAP
+        reflectedLight.directDiffuse *= 0.2;
+        reflectedLight.directSpecular *= 0.2;
+      #endif
+      reflectedLight.directDiffuse += material.diffuseColor * egCp.xyz;
+      material.diffuseColor *= egCp.w;
+    }
   }
   // Inverted World event: the crimson pulse, a ring of red light sweeping the land
   if ( uInvPulse.w > 0.001 ) {

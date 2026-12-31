@@ -17,6 +17,9 @@ export const treeUniforms = {
   uTreeHeartColor: { value: new Color(1, 0.8, 0.45) },
 } satisfies Record<string, IUniform>
 
+/** one-shot requests from other landmarks (the chapel's bell): a heartbeat of this strength */
+export const treeRequests = { beat: 0 }
+
 export function resetTreeUniforms(): void {
   const u = treeUniforms
   u.uTreeState.value.set(0, 0, 0, 0)

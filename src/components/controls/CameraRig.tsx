@@ -20,6 +20,7 @@ import { CameraController, type CameraPoseOut, type ControllerInput } from './ca
 import { ORBIT, PlayerController, createPlayerInput } from './playerController'
 import { angleDelta, lerpAngle, wrapAngle } from './angles'
 import { collideTree, pushCameraOutOfTree } from '../../systems/tree/treeSkeleton'
+import { collideChapel, pushCameraForChapel } from '../../systems/chapel/chapelCollision'
 
 /**
  * Camera & player (subsystem "controls").
@@ -379,6 +380,7 @@ export default function CameraRig() {
       }
       // the Tree of Eternity's trunk and roots are solid
       collideTree(p)
+      collideChapel(p)
       if (zoom !== 0) zoomIdle = 0
       else zoomIdle += frameDt
       if (zoomIdle > 0.6 && Math.abs(p.targetDistance - store.cameraDistance) > 0.01) {
@@ -387,6 +389,7 @@ export default function CameraRig() {
       }
       const shown = blendPose(pose, frameDt)
       pushCameraOutOfTree(shown)
+      pushCameraForChapel(shown, p.x, p.z)
       publish(camera, shown)
       // hide the body when the (blended) camera is against the head
       const hx = shown.x - p.x
@@ -412,7 +415,10 @@ export default function CameraRig() {
         frameInput.jumpPressed = false
       }
     }
-    if (active === 'first') collideTree(c.walk)
+    if (active === 'first') {
+      collideTree(c.walk)
+      collideChapel(c.walk)
+    }
     publish(camera, blendPose(c.pose, frameDt))
     if (active === 'first') writeFirst(c, frameDt, moving, jumped)
     else writeCine(camera, frameDt)

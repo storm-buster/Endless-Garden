@@ -180,7 +180,7 @@ function grassMaterial(spec: RingSpec, ringIndex: number, far: number) {
         float cut = mix(far * 0.35, far, sqrt(1.0 - grSeed * 0.85));
         vis *= 1.0 - smoothstep(cut * 0.8, cut, d);
         // no grass inside the Tree of Eternity's trunk or under its pond
-        vis *= egTreeClear(xz);
+        vis *= egTreeClear(xz) * egCpClear(xz);
         grVisible = vis;
         grScale = h * vis;
       }

@@ -11,6 +11,7 @@ import effectsUniformsSrc from '../particles/effectsUniforms.glsl?raw'
 import worldUniformsSrc from './world.glsl?raw'
 import worldFnsSrc from './worldFns.glsl?raw'
 import { TREE_GLSL, TREE_TERRAIN_GLSL } from '../../systems/tree/treeGlsl'
+import { CHAPEL_GLSL, CHAPEL_TERRAIN_GLSL } from '../../systems/chapel/chapelGlsl'
 
 /**
  * Shared GLSL chunks. Each chunk is include-guarded, so composing the same chunk twice
@@ -41,9 +42,9 @@ export const GLSL_UNIFORMS = [uniformsSrc, natureUniformsSrc, atmosphereUniforms
 export const GLSL_NOISE = noiseSrc
 export const GLSL_WORLD = worldFnsSrc
 /** the terrain chunk carries the Tree of Eternity's pond basin (egTreeTerrainShape) */
-export const GLSL_TERRAIN = TREE_TERRAIN_GLSL + '\n' + terrainSrc
-/** Tree of Eternity uniforms + helpers (needs UNIFORMS + NOISE) */
-export const GLSL_TREE = TREE_TERRAIN_GLSL + '\n' + TREE_GLSL
+export const GLSL_TERRAIN = TREE_TERRAIN_GLSL + '\n' + CHAPEL_TERRAIN_GLSL + '\n' + terrainSrc
+/** Tree of Eternity + Chapel uniforms and helpers (needs UNIFORMS + NOISE) */
+export const GLSL_TREE = TREE_TERRAIN_GLSL + '\n' + TREE_GLSL + '\n' + CHAPEL_TERRAIN_GLSL + '\n' + CHAPEL_GLSL
 export const GLSL_ATMOSPHERE = atmosphereSrc
 export const GLSL_WIND = windSrc
 export const GLSL_LIGHTING = lightingSrc
