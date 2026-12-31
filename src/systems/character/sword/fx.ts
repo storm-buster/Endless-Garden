@@ -87,7 +87,9 @@ uniform float uCorrupt;
 uniform float uFade;
 varying vec2 vTr;
 void main() {
-  float a = pow(1.0 - vTr.x, 1.7) * smoothstep(0.0, 0.6, vTr.y) * uAlpha * uFade;
+  // clamp: interpolation can push vTr.x a hair past 1, and pow() of a negative base is NaN
+  // (one NaN pixel is enough for the bloom blur to black out most of the screen)
+  float a = pow(clamp(1.0 - vTr.x, 0.0, 1.0), 1.7) * smoothstep(0.0, 0.6, vTr.y) * uAlpha * uFade;
   vec3 col = mix(vec3(0.6, 0.78, 1.0), vec3(0.025, 0.0, 0.018), uCorrupt);
   gl_FragColor = vec4(col, a * mix(0.14, 0.4, uCorrupt));
 }

@@ -29,6 +29,28 @@ const INV_POST_OFF = typeof location !== 'undefined' && new URLSearchParams(loca
 const GARDEN_POST = createInvertedPostParams()
 
 /**
+ * Bloom safety net. The mipmap blur smears a single non-finite pixel (NaN / Inf: pow() of a
+ * negative base, a highlight overflowing the half-float buffer) into a screen-sized black
+ * block, so the bloom's bright pass ignores such texels. The test reads the exponent bits
+ * (an isnan() check can be optimised away by the D3D shader compiler).
+ */
+const NON_FINITE_GLSL = 'bool egNonFinite(vec4 c){return any(equal(floatBitsToUint(c)&uvec4(0x7f800000u),uvec4(0x7f800000u)));}\n'
+const BLOOM_READ = 'vec4 texel=texture2D(inputBuffer,vUv);'
+const hardenedBloom = new WeakSet<BloomEffect>()
+
+function hardenBloom(bloom: BloomEffect): void {
+  hardenedBloom.add(bloom)
+  const material = bloom.luminanceMaterial
+  const src = material.fragmentShader
+  // postprocessing 6.x bright-pass source; left untouched if a future version changes it
+  if (!src.includes(BLOOM_READ) || !src.includes('void main(){')) return
+  material.fragmentShader = src
+    .replace('void main(){', `${NON_FINITE_GLSL}void main(){`)
+    .replace(BLOOM_READ, `${BLOOM_READ}if(egNonFinite(texel))texel=vec4(0.0);`)
+  material.needsUpdate = true
+}
+
+/**
  * Cinematic post-processing chain (HDR, half-float buffers):
  *
  *   scene ─► sun shafts (crepuscular rays through flower silhouettes, added in HDR;
@@ -86,6 +108,7 @@ export function PostProcessing() {
 
     const bloom = bloomRef.current
     if (bloom) {
+      if (!hardenedBloom.has(bloom)) hardenBloom(bloom)
       bloom.intensity = env.bloomIntensity * 0.9 * p.bloomScale
       // crimson lights (blood moon, embers, veins) must never blow out into blobs
       const lum = bloom.luminanceMaterial
