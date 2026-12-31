@@ -6,6 +6,7 @@ import { natureUniforms } from '../terrain/natureUniforms'
 import { effectsUniforms } from '../effects/effectsUniforms'
 import { worldUniforms } from '../world/worldUniforms'
 import { interactionUniforms } from '../character/interaction/interactionUniforms'
+import { treeUniforms } from '../tree/treeUniforms'
 
 /**
  * Uniform objects shared *by reference* across every custom shader in the garden.
@@ -82,7 +83,7 @@ export type SharedUniforms = typeof sharedUniforms
  * (natureUniforms, atmosphereUniforms, effectsUniforms, worldUniforms). All bound by reference.
  */
 export function globalUniforms(): Record<string, IUniform> {
-  return Object.assign({}, sharedUniforms, natureUniforms, atmosphereUniforms, effectsUniforms, worldUniforms, interactionUniforms)
+  return Object.assign({}, sharedUniforms, natureUniforms, atmosphereUniforms, effectsUniforms, worldUniforms, interactionUniforms, treeUniforms)
 }
 
 /**

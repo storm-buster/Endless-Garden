@@ -10,6 +10,7 @@ import atmosphereUniformsSrc from '../atmosphere/atmosphereUniforms.glsl?raw'
 import effectsUniformsSrc from '../particles/effectsUniforms.glsl?raw'
 import worldUniformsSrc from './world.glsl?raw'
 import worldFnsSrc from './worldFns.glsl?raw'
+import { TREE_GLSL, TREE_TERRAIN_GLSL } from '../../systems/tree/treeGlsl'
 
 /**
  * Shared GLSL chunks. Each chunk is include-guarded, so composing the same chunk twice
@@ -39,7 +40,10 @@ export const GLSL_DEFINES = /* glsl */ `
 export const GLSL_UNIFORMS = [uniformsSrc, natureUniformsSrc, atmosphereUniformsSrc, effectsUniformsSrc, worldUniformsSrc].join('\n')
 export const GLSL_NOISE = noiseSrc
 export const GLSL_WORLD = worldFnsSrc
-export const GLSL_TERRAIN = terrainSrc
+/** the terrain chunk carries the Tree of Eternity's pond basin (egTreeTerrainShape) */
+export const GLSL_TERRAIN = TREE_TERRAIN_GLSL + '\n' + terrainSrc
+/** Tree of Eternity uniforms + helpers (needs UNIFORMS + NOISE) */
+export const GLSL_TREE = TREE_TERRAIN_GLSL + '\n' + TREE_GLSL
 export const GLSL_ATMOSPHERE = atmosphereSrc
 export const GLSL_WIND = windSrc
 export const GLSL_LIGHTING = lightingSrc
@@ -58,6 +62,7 @@ export function glslCommon(opts: GlslCommonOptions = {}): string {
     GLSL_DEFINES,
     GLSL_UNIFORMS,
     GLSL_NOISE,
+    GLSL_TREE,
     GLSL_WORLD,
     terrain ? GLSL_TERRAIN : '',
     atmosphere ? GLSL_ATMOSPHERE : '',

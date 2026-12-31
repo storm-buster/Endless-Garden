@@ -8,7 +8,8 @@ float egTerrainHeight(vec2 xz) {
   h += 10.0 * egFbm(xz * 0.0048 + vec2(-3.7, 5.9), 3);
   h += 1.4 * egFbm(xz * 0.021 + vec2(8.1, 2.3), 2);
   h += 0.16 * egNoise(xz * 0.13 + vec2(1.7, -4.2));
-  return h;
+  // the Tree of Eternity's pond basin (identity outside the pond; GLSL_TERRAIN prepends it)
+  return egTreeTerrainShape(xz, h);
 }
 
 // Unit normal by central differences (eps must match heightField.ts).

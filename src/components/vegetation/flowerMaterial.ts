@@ -355,6 +355,8 @@ export function createFlowerMaterial(o: FlowerMaterialOptions) {
         float flDist = distance(egOrigin.xz, uNatureViewPos.xz);
         float flCut = min(uPlantFade.z, uPlantFade.y * pow(max(flSeed, 1e-4), -uPlantThin)) * uDistanceScale;
         float flK = 1.0 - smoothstep(flCut * 0.88, flCut, flDist);
+        // none inside the Tree of Eternity's trunk or under its pond
+        flK *= egTreeClear(egOrigin.xz);
         if (uPlantFade.w > 0.0) flK *= smoothstep(uPlantFade.w - 5.0, uPlantFade.w, flDist);
         egWorld.xyz = mix(egOrigin, egWorld.xyz, flK);
         vFlPart = aPart;

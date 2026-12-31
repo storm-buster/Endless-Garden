@@ -134,6 +134,8 @@ const GARDEN_LIGHT_TERMS = /* glsl */ `
   // accumulated direct terms is exact
   {
     float egCloudSh = egCloudShadow( vEgWorldPos );
+    // the Tree of Eternity's canopy (1 away from it)
+    egCloudSh *= egTreeCanopyShade( vEgWorldPos, inverseTransformDirection( directLight.direction, viewMatrix ) );
     // Inverted World event: a vast, slow shadow drifting across the garden
     if ( uInvShadow.w > 0.001 ) {
       float egShD = distance( vEgWorldPos.xz, uInvShadow.xy );
@@ -169,6 +171,19 @@ const GARDEN_LIGHT_TERMS = /* glsl */ `
     reflectedLight.directDiffuse += material.diffuseColor * egFireflyIrradiance( vEgWorldPos, egWN );
   }
 #endif
+  // The Tree of Eternity (zero away from it): the heartbeat ring sweeping the land (a darker
+  // wave trailing the crimson front in the Inverted World) and the heart crystal's glow.
+  {
+    vec2 egTP = egTreePulseAt( vEgWorldPos );
+    if ( egTP.y > 0.0005 ) {
+      float egTK = 1.0 - egTP.y;
+      reflectedLight.directDiffuse *= egTK;
+      reflectedLight.directSpecular *= egTK;
+      material.diffuseColor *= egTK;
+    }
+    vec3 egTWN = inverseTransformDirection( geometryNormal, viewMatrix );
+    reflectedLight.directDiffuse += material.diffuseColor * ( egTreeHeartLight( vEgWorldPos, egTWN ) + uTreePulseColor * egTP.x );
+  }
   // Inverted World event: the crimson pulse, a ring of red light sweeping the land
   if ( uInvPulse.w > 0.001 ) {
     float egPr = distance( vEgWorldPos.xz, uInvPulse.xy ) - uInvPulse.z;
