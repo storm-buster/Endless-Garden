@@ -1,7 +1,15 @@
 import { CELL_COUNT, CELL_SIZE, CHUNK_SIZE, cellOfLocal } from './chunks'
 import { createMeadowSample, pickSpecies, sampleMeadow } from './meadowField'
 import { hash2, hash2D, hashToUnit } from './noise'
-import { terrainHeight } from './heightField'
+import { terrainHeight, terrainSlope } from './heightField'
+import { landscapeHeight } from './landscape'
+import { forestDensity } from '../mountain/ecosystem'
+import { riverDistance, trailDistance } from '../mountain/highlandsLayout'
+
+const slopeStep = (a: number, b: number, x: number) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+  return t * t * (3 - 2 * t)
+}
 import { SPECIES, SPECIES_COUNT } from './species'
 
 /**
@@ -175,8 +183,16 @@ export function scatterChunk(cx: number, cz: number, densityScale: number): Chun
     const x = tmpX[p]
     const z = tmpZ[p]
     const y = terrainHeight(x, z) - 0.01
+    // Phase 7A.1: flowers thin out on steep mountain ground (20°→35°, sparse to 50°); the
+    // garden core (landscape layer exactly 0) skips the slope evaluation entirely
+    const sl = landscapeHeight(x, z) === 0 ? 0 : terrainSlope(x, z)
+    // mountain forests are not flower meadows: garden flowers thin out under the trees
+    const fd = sl === 0 ? 0 : forestDensity(x, z, y, sl)
+    // none under the river water or on the trodden trail
+    const wet = sl !== 0 && (riverDistance(x, z) < 1 || trailDistance(x, z) < 1.2)
+    const keep = wet ? 0.03 : Math.max(0.03, (1 - 0.85 * slopeStep(0.06, 0.18, sl) - 0.15 * slopeStep(0.18, 0.357, sl)) * (1 - 0.85 * fd))
     const height = sp.height[0] + (sp.height[1] - sp.height[0]) * (r1 * 0.75 + r2 * 0.25)
-    const sc = height / REF_HEIGHT[s]
+    const sc = (height / REF_HEIGHT[s]) * keep
     const yaw = r3 * Math.PI * 2
     const tilt = (r4 - 0.5) * 0.22
     const cy = Math.cos(yaw)

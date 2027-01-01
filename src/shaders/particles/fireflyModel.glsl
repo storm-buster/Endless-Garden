@@ -364,6 +364,8 @@ float ffEvaluate(vec4 a, vec4 b, vec4 c, vec4 d, vec4 e, vec2 cam, float t,
   vec3 f = ffInvFlight(a, b, e, home, cam, flash, hk, grp, lock, g, t);
   if (ib < 1.0) f = mix(ffGardenFlight(a, b, e, home, flash, uFireflyActivity, t), f, ib);
   pos = vec3(f.x, egTerrainHeight(f.xy) + f.z, f.y);
+  // none over the high cliffs of the Celestial Peaks (the garden, < ~60 m, is unaffected)
+  bright *= 1.0 - smoothstep(220.0, 380.0, pos.y);
   return bright;
 }
 

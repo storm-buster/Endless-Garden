@@ -357,6 +357,8 @@ export function createFlowerMaterial(o: FlowerMaterialOptions) {
         float flK = 1.0 - smoothstep(flCut * 0.88, flCut, flDist);
         // none inside the Tree of Eternity's trunk or under its pond
         flK *= egTreeClear(egOrigin.xz) * egCpClear(egOrigin.xz);
+        // none on the high rock and snow of the Celestial Peaks (same fade as the grass)
+        flK *= 1.0 - smoothstep(480.0, 640.0, egOrigin.y);
         if (uPlantFade.w > 0.0) flK *= smoothstep(uPlantFade.w - 5.0, uPlantFade.w, flDist);
         egWorld.xyz = mix(egOrigin, egWorld.xyz, flK);
         vFlPart = aPart;

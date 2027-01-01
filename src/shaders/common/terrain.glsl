@@ -8,6 +8,8 @@ float egTerrainHeight(vec2 xz) {
   h += 10.0 * egFbm(xz * 0.0048 + vec2(-3.7, 5.9), 3);
   h += 1.4 * egFbm(xz * 0.021 + vec2(8.1, 2.3), 2);
   h += 0.16 * egNoise(xz * 0.13 + vec2(1.7, -4.2));
+  // Phase 7A regional landforms (systems/terrain/landscape.ts; GLSL_TERRAIN prepends it)
+  h += egLandscape(xz, h);
   // the Tree of Eternity's pond basin and the chapel's pad (identity elsewhere; GLSL_TERRAIN prepends both)
   return egChapelTerrainShape(xz, egTreeTerrainShape(xz, h));
 }

@@ -1,5 +1,7 @@
 import { Vector3 } from 'three'
 import { fbm2, noise2 } from './noise'
+import { landscapeHeight } from './landscape'
+import { bridgeDeckAt } from '../mountain/highlandsLayout'
 import { POND, TREE, smooth01 } from '../tree/treeLayout'
 import { CH, CHAPEL, chapelPadDistance, worldToChapel } from '../chapel/chapelLayout'
 
@@ -22,6 +24,9 @@ export function baseTerrainHeight(x: number, z: number): number {
   h += 10.0 * fbm2(x * 0.0048 - 3.7, z * 0.0048 + 5.9, 3)
   h += 1.4 * fbm2(x * 0.021 + 8.1, z * 0.021 + 2.3, 2)
   h += 0.16 * noise2(x * 0.13 + 1.7, z * 0.13 - 4.2)
+  // Phase 7A regional landforms (exactly 0 around the tree, pond, chapel, path and spawn,
+  // so TREE_SITE and CHAPEL_FLOOR below are unchanged)
+  h += landscapeHeight(x, z, h)
   return h
 }
 
@@ -54,7 +59,9 @@ export function treeTerrainShape(x: number, z: number, h: number): number {
 }
 
 export function terrainHeight(x: number, z: number): number {
-  return chapelTerrainShape(x, z, treeTerrainShape(x, z, baseTerrainHeight(x, z))) + chapelSteps(x, z)
+  const h = chapelTerrainShape(x, z, treeTerrainShape(x, z, baseTerrainHeight(x, z))) + chapelSteps(x, z)
+  // CPU only (walking): the Eldervale bridge deck over the river
+  return Math.max(h, bridgeDeckAt(x, z))
 }
 
 function computeChapelFloor(): number {

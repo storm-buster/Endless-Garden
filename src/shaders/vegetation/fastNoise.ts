@@ -1,3 +1,5 @@
+import { landscapeGlsl } from '../../systems/terrain/landscape'
+
 /**
  * Bit-exact twins of egNoise / egFbm (src/shaders/common/noise.glsl) that select the
  * gradient with bit arithmetic instead of indexing the EG_GRADS constant array.
@@ -50,6 +52,8 @@ float vgFbm3(vec2 p) {
   return s / 0.875;
 }
 
+${landscapeGlsl('vg', 'vgNoise')}
+
 // Same as egTerrainHeight (terrain.glsl) built on the array-free noise.
 float vgTerrainHeight(vec2 xz) {
   float h = 0.0;
@@ -57,6 +61,7 @@ float vgTerrainHeight(vec2 xz) {
   h += 10.0 * vgFbm3(xz * 0.0048 + vec2(-3.7, 5.9));
   h += 1.4 * vgFbm2(xz * 0.021 + vec2(8.1, 2.3));
   h += 0.16 * vgNoise(xz * 0.13 + vec2(1.7, -4.2));
+  h += vgLandscape(xz, h);
   return h;
 }
 

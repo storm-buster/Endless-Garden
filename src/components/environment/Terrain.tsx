@@ -39,7 +39,8 @@ import { AB_VARIANTS, abTick } from './debugAb'
  *  - far:  frustum-culled leaves beyond it (receives shadows only).
  */
 const MAX_NODES = 4096
-const HEIGHT_BOUND = 60
+// culling box half-height: must cover the Celestial Peaks (~1.8 km) and the Whispering Valley
+const HEIGHT_BOUND = 1900
 
 function createPatchAttributes(n: number) {
   const row = n + 1

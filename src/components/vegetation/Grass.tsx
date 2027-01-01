@@ -181,6 +181,12 @@ function grassMaterial(spec: RingSpec, ringIndex: number, far: number) {
         vis *= 1.0 - smoothstep(cut * 0.8, cut, d);
         // no grass inside the Tree of Eternity's trunk or under its pond
         vis *= egTreeClear(xz) * egCpClear(xz);
+        // the highland trail: trodden earth, grass only at its edges
+        vis *= smoothstep(0.6, 2.4, egTrailDistance(xz));
+        // no grass under the river and tarn water
+        vis *= smoothstep(0.78, 0.98, vgRiverU(xz));
+        // no meadow grass on the high rock and snow (subalpine meadows keep theirs)
+        vis *= 1.0 - smoothstep(480.0, 640.0, grRoot.y);
         grVisible = vis;
         grScale = h * vis;
       }

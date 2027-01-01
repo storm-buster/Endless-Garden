@@ -26,6 +26,8 @@ export function Experience() {
       <Subsystem name="vegetation" load={() => import('../vegetation/Vegetation')} />
       <Subsystem name="tree" load={() => import('../tree/TreeOfEternity')} />
       <Subsystem name="chapel" load={() => import('../chapel/Chapel')} />
+      <Subsystem name="mountain" load={() => import('../mountain/AlpineEcosystem')} />
+      <Subsystem name="highlands" load={() => import('../mountain/Highlands')} />
       <Subsystem name="fireflies" load={() => import('../fireflies/Fireflies')} />
       <Subsystem name="effects" load={() => import('../effects/AmbientEffects')} />
       <Subsystem name="preview" optIn load={() => import('../vegetation/FlowerPreview')} />
