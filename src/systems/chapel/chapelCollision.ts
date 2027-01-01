@@ -35,6 +35,12 @@ const CIRCLES: [u: number, v: number, r: number][] = []
   BOXES.push([CH.piano.u - 1.3, CH.piano.u + 1.3, CH.piano.v - 0.9, CH.piano.v + 0.9]) // piano
   for (const u of CH.pillarsU) CIRCLES.push([u, CH.pillarV, 0.65], [u, -CH.pillarV, 0.65])
   CIRCLES.push([-27.5, 5.5, 1.2], [-27.5, -5.5, 1.2]) // guardian plinths
+  // flying-buttress piers, porch piers, turrets
+  for (const u of [-12, -4, 4, 12]) {
+    BOXES.push([u - 1.1, u + 1.1, CH.halfW + 3.85, CH.halfW + 6.15], [u - 1.1, u + 1.1, -CH.halfW - 6.15, -CH.halfW - 3.85])
+  }
+  BOXES.push([CH.front - 2.9, CH.front, 3.8, 5.4], [CH.front - 2.9, CH.front, -5.4, -3.8])
+  CIRCLES.push([CH.front - 0.4, -CH.halfW - 0.4, 2.2], [CH.back + 0.4, -CH.halfW - 0.4, 2.2], [CH.back + 0.4, CH.halfW + 0.4, 2.2])
 }
 const DOOR_BOX: Box = [CH.front + 0.1, CH.front + 1.1, -CH.doorHalf, CH.doorHalf]
 

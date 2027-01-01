@@ -89,7 +89,15 @@ vec4 egCpLight(vec3 p, vec3 n, vec3 L) {
   if (dot(dd, dd) > 1600.0) return vec4(0.0, 0.0, 0.0, 1.0);
   vec2 l = egCpLocal(p.xz);
   float y = p.y - EG_CP_FLOOR;
-  if (l.x < ${f(CH.inFront)} || l.x > ${f(CH.inBack)} || abs(l.y) > ${f(CH.inHalfW)} || y < -0.5 || y > 26.0) return vec4(0.0, 0.0, 0.0, 1.0);
+  // A smooth interior volume reaching half-way into the walls and up to the vault. The inner
+  // wall faces used to lie exactly on a hard inside/outside test, so rounding noise flipped
+  // each pixel between candle-lit interior and full sky ambient (black/white speckle).
+  float ceilY = 16.0 + 9.0 * sqrt(max(0.0, 1.0 - min(abs(l.y) / ${f(CH.inHalfW)}, 1.0)));
+  float inside = (1.0 - smoothstep(${f(CH.inHalfW + 0.5)}, ${f(CH.inHalfW + 1.0)}, abs(l.y)))
+    * smoothstep(${f(CH.inFront - 1.0)}, ${f(CH.inFront - 0.5)}, l.x)
+    * (1.0 - smoothstep(${f(CH.inBack + 0.5)}, ${f(CH.inBack + 1.0)}, l.x))
+    * smoothstep(-0.8, -0.4, y) * (1.0 - smoothstep(ceilY + 0.1, ceilY + 0.5, y));
+  if (inside <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
   vec3 add = vec3(0.0);
   for (int i = 0; i < 6; i++) {
     vec4 c = uCpCandles[i];
@@ -98,10 +106,12 @@ vec4 egCpLight(vec3 p, vec3 n, vec3 L) {
     float d2 = dot(d, d);
     float att = c.w / (1.0 + d2 * 0.12) * (1.0 - smoothstep(150.0, 500.0, d2));
     float ndl = clamp(dot(n, d * inversesqrt(d2 + 1e-4)) * 0.6 + 0.4, 0.0, 1.0);
-    add += uCpCandleColor * (att * ndl);
+    add += (i == 5 ? vec3(1.0, 0.78, 0.45) : uCpCandleColor) * (att * ndl);
   }
   vec3 Ll = vec3(dot(L.xz, EG_CP_AXIS), L.y, dot(L.xz, EG_CP_PERP));
   if (Ll.y > 0.02) {
+    // soft, desaturated coloured light through the glass: feathered window edges, fading
+    // with the distance travelled from the window, dimmer under the moon
     vec3 glass = vec3(0.0);
     if (abs(Ll.z) > 0.02) {
       float s = Ll.z > 0.0 ? 1.0 : -1.0;
@@ -109,25 +119,30 @@ vec4 egCpLight(vec3 p, vec3 n, vec3 L) {
       float hu = l.x + Ll.x * t;
       float wc = clamp(floor(hu / 8.0 + 0.5), -2.0, 2.0) * 8.0;
       vec2 w = vec2((hu - wc) / 1.3, (y + Ll.y * t - 5.5) / 8.0);
-      if (t > 0.0 && w.y > 0.0 && w.y < 1.0 && abs(w.x) < egCpArch(w.y)) glass += egCpGlassTint(w, wc + s * 50.0);
+      float m = smoothstep(0.0, 0.35, egCpArch(clamp(w.y, 0.0, 1.0)) - abs(w.x)) * smoothstep(0.0, 0.12, w.y) * smoothstep(0.0, 0.12, 1.0 - w.y);
+      if (t > 0.0 && m > 0.0) glass += egCpGlassTint(w, wc + s * 50.0) * (m * exp(-t * 0.05));
     }
     if (Ll.x > 0.02) {
       float t = (${f(CH.inBack)} - l.x) / Ll.x;
       vec2 w = vec2((l.y + Ll.z * t) / 3.5, (y + Ll.y * t - 6.0) / 14.0);
-      if (w.y > 0.0 && w.y < 1.0 && abs(w.x) < egCpArch(w.y)) glass += egCpGlassTint(w, 999.0) * 1.3;
+      float m = smoothstep(0.0, 0.3, egCpArch(clamp(w.y, 0.0, 1.0)) - abs(w.x)) * smoothstep(0.0, 0.1, w.y) * smoothstep(0.0, 0.1, 1.0 - w.y);
+      if (t > 0.0 && m > 0.0) glass += egCpGlassTint(w, 999.0) * (m * 1.2 * exp(-t * 0.04));
     }
     if (Ll.x < -0.02) {
       float t = (${f(CH.inFront)} - l.x) / Ll.x;
-      vec2 w = vec2(l.y + Ll.z * t, y + Ll.y * t - 14.0);
-      if (dot(w, w) < 10.24) glass += egCpGlassTint(w / 3.2, 555.0);
+      vec2 w = vec2(l.y + Ll.z * t, y + Ll.y * t - 22.0);
+      float m = 1.0 - smoothstep(2.7, 3.8, length(w));
+      if (t > 0.0 && m > 0.0) glass += egCpGlassTint(w / 3.8, 555.0) * (m * exp(-t * 0.05));
     }
-    add += glass * uKeyLightColor * 0.55;
+    float glum = dot(glass, vec3(0.3, 0.55, 0.15));
+    glass = mix(vec3(glum), glass, 0.55);
+    add += glass * uKeyLightColor * (0.16 * (0.3 + 0.7 * uDayFactor));
   }
   if (uCpPulse.y > 0.001) {
     float u = (distance(l, vec2(17.0, 0.0)) - uCpPulse.x) / 1.2;
     add += mix(vec3(1.0, 0.75, 0.35), vec3(0.9, 0.05, 0.03), uCpPulse.z) * (exp(-u * u) * uCpPulse.y * (1.0 - smoothstep(1.0, 5.0, y)));
   }
-  return vec4(min(add, vec3(8.0)), 0.38);
+  return vec4(min(add, vec3(8.0)) * inside, mix(1.0, 0.38, inside));
 }
 #endif
 `

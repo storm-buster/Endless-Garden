@@ -188,8 +188,9 @@ const GARDEN_LIGHT_TERMS = /* glsl */ `
     vec4 egCp = egCpLight( vEgWorldPos, egTWN, uKeyLightDirection );
     if ( egCp.w < 0.999 ) {
       #ifndef USE_SHADOWMAP
-        reflectedLight.directDiffuse *= 0.2;
-        reflectedLight.directSpecular *= 0.2;
+        float egCpIn = ( 1.0 - egCp.w ) / 0.62;
+        reflectedLight.directDiffuse *= mix( 1.0, 0.2, egCpIn );
+        reflectedLight.directSpecular *= mix( 1.0, 0.2, egCpIn );
       #endif
       reflectedLight.directDiffuse += material.diffuseColor * egCp.xyz;
       material.diffuseColor *= egCp.w;
